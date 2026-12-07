@@ -19,7 +19,7 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
 }
 
 export async function login(email: string, password: string) {
-  const response = await apiFetch('/login', {
+  const response = await apiFetch('/mobile/login', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -37,10 +37,14 @@ export async function login(email: string, password: string) {
 }
 
 export async function fetchCurrentUser() {
-  const response = await apiFetch('/user');
+  const response = await apiFetch('/mobile/me');
+
+  if (response.status === 401) {
+    throw new Error('Unauthorized');
+  }
 
   if (!response.ok) {
-    throw new Error('Unauthorized');
+    throw new Error(`Unable to validate the session (${response.status}).`);
   }
 
   return response.json();
