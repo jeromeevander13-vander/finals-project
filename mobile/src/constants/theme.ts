@@ -9,11 +9,13 @@ import { Platform } from 'react-native';
 
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: '#1A1D24',
+    background: '#F5F6F8',
+    backgroundElement: '#FFFFFF',
+    backgroundSelected: '#FCE9E4',
+    textSecondary: '#6B7280',
+    primary: '#EE4D2D',
+    border: '#E5E7EB',
   },
   dark: {
     text: '#ffffff',
@@ -21,10 +23,45 @@ export const Colors = {
     backgroundElement: '#212225',
     backgroundSelected: '#2E3135',
     textSecondary: '#B0B4BA',
+    primary: '#EE4D2D',
+    border: '#34373D',
   },
 } as const;
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+
+export type DeliveryStatus =
+  | 'Pending'
+  | 'Picked Up'
+  | 'Out for Delivery'
+  | 'Delivered'
+  | 'Failed';
+
+export const StatusBadgeColors: Record<
+  DeliveryStatus,
+  { backgroundColor: string; color: string }
+> = {
+  Pending: { backgroundColor: '#FFF4E5', color: '#B45309' },
+  'Picked Up': { backgroundColor: '#EDE9FE', color: '#6D28D9' },
+  'Out for Delivery': { backgroundColor: '#E0F2FE', color: '#0369A1' },
+  Delivered: { backgroundColor: '#DCFCE7', color: '#15803D' },
+  Failed: { backgroundColor: '#FEE2E2', color: '#B91C1C' },
+};
+
+export const BorderRadius = {
+  card: 12,
+  control: 10,
+  pill: 999,
+} as const;
+
+export const SpacingTokens = {
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 24,
+  xxl: 32,
+} as const;
 
 export const Fonts = Platform.select({
   ios: {
