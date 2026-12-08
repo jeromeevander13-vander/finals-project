@@ -4,6 +4,7 @@ import {
   StyleSheet,
   Text,
   type StyleProp,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native';
 
@@ -16,6 +17,7 @@ export type PrimaryButtonProps = {
   loading?: boolean;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
+  labelStyle?: StyleProp<TextStyle>;
 };
 
 export function PrimaryButton({
@@ -25,6 +27,7 @@ export function PrimaryButton({
   loading = false,
   disabled = false,
   style,
+  labelStyle,
 }: PrimaryButtonProps) {
   const isDisabled = disabled || loading;
   const isOutline = variant === 'outline';
@@ -48,7 +51,12 @@ export function PrimaryButton({
           size="small"
         />
       )}
-      <Text style={[styles.label, isOutline ? styles.outlineLabel : styles.solidLabel]}>
+      <Text
+        style={[
+          styles.label,
+          isOutline ? styles.outlineLabel : styles.solidLabel,
+          labelStyle,
+        ]}>
         {title}
       </Text>
     </Pressable>

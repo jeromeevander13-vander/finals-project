@@ -28,6 +28,15 @@ export const Colors = {
   },
 } as const;
 
+export const AuthColors = {
+  background: '#080A06',
+  card: '#0D100A',
+  primary: '#DFFF4F',
+  text: '#F3F4EC',
+  textSecondary: '#9A9D91',
+  border: '#292C24',
+} as const;
+
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 export type DeliveryStatus =

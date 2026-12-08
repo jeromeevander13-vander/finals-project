@@ -1,4 +1,4 @@
-import { Redirect } from 'expo-router';
+import { Link, Redirect } from 'expo-router';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -11,10 +11,17 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 
-import { AuthHeader } from '@/components/auth-header';
+import { AuthAtmosphere } from '@/components/auth-atmosphere';
+import { AuthOrb } from '@/components/auth-orb';
+import { AuthSocialOption } from '@/components/auth-social-option';
 import { PrimaryButton } from '@/components/primary-button';
-import { BorderRadius, Colors, SpacingTokens, StatusBadgeColors } from '@/constants/theme';
+import {
+  AuthColors,
+  BorderRadius,
+  SpacingTokens,
+} from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 
 function getErrorMessage(error: unknown): string {
@@ -86,6 +93,8 @@ export default function RegisterScreen() {
 
   return (
     <View style={styles.screenRoot}>
+      <AuthAtmosphere />
+      <StatusBar style="light" />
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -94,20 +103,19 @@ export default function RegisterScreen() {
             contentContainerStyle={styles.scrollContent}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled">
-            <AuthHeader activeScreen="register" />
-
             <View style={styles.content}>
               <View style={styles.card}>
                 <View style={styles.cardHeading}>
-                  <Text style={styles.cardTitle}>Join the rider crew</Text>
+                  <AuthOrb />
+                  <Text style={styles.cardTitle}>Create Your Account?</Text>
                   <Text style={styles.cardDescription}>
-                    Create your GrabIt rider account and start delivering.
+                    Create your account to get started with GrabIt.
                   </Text>
                 </View>
 
                 <View style={styles.form}>
                   <View style={styles.field}>
-                    <Text style={styles.label}>Full Name</Text>
+                    <Text style={styles.label}>Full Name*</Text>
                     <TextInput
                       accessibilityLabel="Full name"
                       autoCapitalize="words"
@@ -116,8 +124,8 @@ export default function RegisterScreen() {
                         setName(value);
                         setFormError(null);
                       }}
-                      placeholder="Your full name"
-                      placeholderTextColor={Colors.light.textSecondary}
+                      placeholder="Alex Smith"
+                      placeholderTextColor={AuthColors.textSecondary}
                       returnKeyType="next"
                       style={styles.input}
                       textContentType="name"
@@ -126,7 +134,7 @@ export default function RegisterScreen() {
                   </View>
 
                   <View style={styles.field}>
-                    <Text style={styles.label}>Email Address</Text>
+                    <Text style={styles.label}>Email address*</Text>
                     <TextInput
                       accessibilityLabel="Email address"
                       autoCapitalize="none"
@@ -136,8 +144,8 @@ export default function RegisterScreen() {
                         setEmail(value);
                         setFormError(null);
                       }}
-                      placeholder="you@example.com"
-                      placeholderTextColor={Colors.light.textSecondary}
+                      placeholder="example@gmail.com"
+                      placeholderTextColor={AuthColors.textSecondary}
                       returnKeyType="next"
                       style={styles.input}
                       textContentType="emailAddress"
@@ -146,7 +154,7 @@ export default function RegisterScreen() {
                   </View>
 
                   <View style={styles.field}>
-                    <Text style={styles.label}>Password</Text>
+                    <Text style={styles.label}>Password*</Text>
                     <View style={styles.passwordInputWrapper}>
                       <TextInput
                         accessibilityLabel="Password"
@@ -156,8 +164,8 @@ export default function RegisterScreen() {
                           setPassword(value);
                           setFormError(null);
                         }}
-                        placeholder="At least 8 characters"
-                        placeholderTextColor={Colors.light.textSecondary}
+                        placeholder="@Sn123sh#"
+                        placeholderTextColor={AuthColors.textSecondary}
                         returnKeyType="next"
                         secureTextEntry={!showPassword}
                         style={styles.passwordInput}
@@ -180,7 +188,7 @@ export default function RegisterScreen() {
                   </View>
 
                   <View style={styles.field}>
-                    <Text style={styles.label}>Confirm Password</Text>
+                    <Text style={styles.label}>Confirm password*</Text>
                     <View style={styles.passwordInputWrapper}>
                       <TextInput
                         accessibilityLabel="Confirm password"
@@ -191,8 +199,8 @@ export default function RegisterScreen() {
                           setFormError(null);
                         }}
                         onSubmitEditing={() => void handleSubmit()}
-                        placeholder="Re-enter your password"
-                        placeholderTextColor={Colors.light.textSecondary}
+                        placeholder="@Sn123sh#"
+                        placeholderTextColor={AuthColors.textSecondary}
                         returnKeyType="done"
                         secureTextEntry={!showConfirmation}
                         style={styles.passwordInput}
@@ -223,14 +231,23 @@ export default function RegisterScreen() {
                   )}
 
                   <PrimaryButton
-                    title="Create Rider Account"
+                    title="Register"
                     loading={isSubmitting}
                     onPress={() => void handleSubmit()}
+                    style={styles.submitButton}
+                    labelStyle={styles.submitLabel}
                   />
                 </View>
-              </View>
 
-              <Text style={styles.footer}>A better way to deliver starts here.</Text>
+                <AuthSocialOption />
+
+                <View style={styles.accountPrompt}>
+                  <Text style={styles.accountPromptText}>Already have an account?</Text>
+                  <Link href="/login" style={styles.accountPromptLink}>
+                    Sign In
+                  </Link>
+                </View>
+              </View>
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
@@ -242,51 +259,46 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   screenRoot: {
     flex: 1,
+    backgroundColor: AuthColors.background,
   },
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.light.background,
+    backgroundColor: 'transparent',
   },
   keyboardAvoidingView: {
     flex: 1,
   },
   scrollContent: {
     flexGrow: 1,
-    paddingBottom: SpacingTokens.xl,
+    justifyContent: 'center',
+    paddingVertical: SpacingTokens.lg,
   },
   content: {
     width: '100%',
-    maxWidth: 460,
+    maxWidth: 420,
     alignSelf: 'center',
-    gap: SpacingTokens.lg,
     paddingHorizontal: SpacingTokens.lg,
-    paddingTop: SpacingTokens.xl,
   },
   card: {
-    gap: SpacingTokens.lg,
-    padding: SpacingTokens.xl,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    borderRadius: BorderRadius.card,
-    backgroundColor: Colors.light.backgroundElement,
-    shadowColor: Colors.light.text,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 3,
+    gap: SpacingTokens.xl,
   },
   cardHeading: {
-    gap: SpacingTokens.xs,
+    gap: SpacingTokens.sm,
+    alignItems: 'center',
+    marginBottom: SpacingTokens.sm,
   },
   cardTitle: {
-    color: Colors.light.text,
-    fontSize: 22,
-    fontWeight: '800',
+    color: AuthColors.text,
+    fontSize: 21,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   cardDescription: {
-    color: Colors.light.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
+    maxWidth: 260,
+    color: AuthColors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'center',
   },
   form: {
     gap: SpacingTokens.md,
@@ -295,36 +307,36 @@ const styles = StyleSheet.create({
     gap: SpacingTokens.xs,
   },
   label: {
-    color: Colors.light.text,
-    fontSize: 14,
-    fontWeight: '700',
+    color: AuthColors.text,
+    fontSize: 12,
+    fontWeight: '500',
   },
   input: {
-    minHeight: 50,
+    minHeight: 46,
     paddingHorizontal: SpacingTokens.md,
     borderWidth: 1,
-    borderColor: Colors.light.border,
+    borderColor: AuthColors.border,
     borderRadius: BorderRadius.control,
-    backgroundColor: Colors.light.backgroundElement,
-    color: Colors.light.text,
-    fontSize: 16,
+    backgroundColor: AuthColors.card,
+    color: AuthColors.text,
+    fontSize: 13,
   },
   passwordInputWrapper: {
-    minHeight: 50,
+    minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: Colors.light.border,
+    borderColor: AuthColors.border,
     borderRadius: BorderRadius.control,
-    backgroundColor: Colors.light.backgroundElement,
+    backgroundColor: AuthColors.card,
   },
   passwordInput: {
     flex: 1,
     minWidth: 0,
-    minHeight: 48,
+    minHeight: 44,
     paddingLeft: SpacingTokens.md,
-    color: Colors.light.text,
-    fontSize: 16,
+    color: AuthColors.text,
+    fontSize: 13,
   },
   visibilityButton: {
     minHeight: 44,
@@ -332,8 +344,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: SpacingTokens.md,
   },
   visibilityLabel: {
-    color: Colors.light.primary,
-    fontSize: 14,
+    color: AuthColors.textSecondary,
+    fontSize: 13,
     fontWeight: '700',
   },
   pressed: {
@@ -342,16 +354,36 @@ const styles = StyleSheet.create({
   errorAlert: {
     padding: SpacingTokens.md,
     borderRadius: BorderRadius.control,
-    backgroundColor: StatusBadgeColors.Failed.backgroundColor,
+    backgroundColor: '#2A1414',
   },
   errorText: {
-    color: StatusBadgeColors.Failed.color,
+    color: '#FFAAAA',
     fontSize: 14,
     lineHeight: 20,
   },
-  footer: {
-    color: Colors.light.textSecondary,
-    fontSize: 13,
-    textAlign: 'center',
+  submitButton: {
+    minHeight: 46,
+    borderRadius: BorderRadius.pill,
+    backgroundColor: AuthColors.primary,
+    borderColor: AuthColors.primary,
+  },
+  submitLabel: {
+    color: AuthColors.background,
+    fontWeight: '700',
+  },
+  accountPrompt: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: SpacingTokens.xs,
+  },
+  accountPromptText: {
+    color: AuthColors.textSecondary,
+    fontSize: 12,
+  },
+  accountPromptLink: {
+    color: AuthColors.text,
+    fontSize: 12,
+    fontWeight: '700',
+    textDecorationLine: 'none',
   },
 });
