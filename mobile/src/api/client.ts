@@ -36,6 +36,43 @@ export async function login(email: string, password: string) {
   return data;
 }
 
+export async function register(
+  name: string,
+  email: string,
+  password: string,
+  passwordConfirmation: string,
+) {
+  const response = await apiFetch('/mobile/register', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name,
+      email,
+      password,
+      password_confirmation: passwordConfirmation,
+    }),
+  });
+  const data = (await response.json()) as {
+    message?: string;
+    errors?: Record<string, string[]>;
+    token?: string;
+  };
+
+  if (!response.ok) {
+    const validationMessage = data.errors ? Object.values(data.errors).flat()[0] : undefined;
+    throw new Error(validationMessage || data.message || 'Registration failed');
+  }
+
+  if (!data.token) {
+    throw new Error('Registration succeeded, but no authentication token was returned.');
+  }
+
+  await saveAuthToken(data.token);
+  return data;
+}
+
 export async function fetchCurrentUser() {
   const response = await apiFetch('/mobile/me');
 

@@ -31,7 +31,7 @@ function RootStack() {
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: Colors.light.background },
+          contentStyle: StyleSheet.flatten(styles.stackContent),
         }}
       />
     </ThemeProvider>
@@ -47,6 +47,9 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
+  stackContent: {
+    backgroundColor: Colors.light.background,
+  },
   loading: {
     flex: 1,
     alignItems: 'center',

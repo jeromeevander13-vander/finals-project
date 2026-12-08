@@ -28,44 +28,53 @@ export default function DeliveriesScreen() {
   }
 
   if (!isAuthenticated) {
-    return <Redirect href="/login" />;
+    return (
+      <View style={styles.screenRoot}>
+        <Redirect href="/login" />
+      </View>
+    );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.heading}>
-          <Text style={styles.title}>Deliveries</Text>
-          <Text style={styles.subtitle}>Your rider workspace</Text>
-        </View>
+    <View style={styles.screenRoot}>
+      <SafeAreaView style={styles.safeArea}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.heading}>
+            <Text style={styles.title}>Deliveries</Text>
+            <Text style={styles.subtitle}>Your rider workspace</Text>
+          </View>
 
-        {signOutError && (
-          <ErrorBanner
-            message={signOutError}
-            onRetry={() => void handleSignOut()}
-            retryLabel="Try again"
-          />
-        )}
-
-        <SectionCard
-          title="Assigned deliveries"
-          description="Delivery assignments will appear here."
-          headerRight={
-            <PrimaryButton
-              title="Sign out"
-              variant="outline"
-              onPress={() => void handleSignOut()}
-              style={styles.signOutButton}
+          {signOutError && (
+            <ErrorBanner
+              message={signOutError}
+              onRetry={() => void handleSignOut()}
+              retryLabel="Try again"
             />
-          }>
-          <Text style={styles.emptyState}>No deliveries are available right now.</Text>
-        </SectionCard>
-      </ScrollView>
-    </SafeAreaView>
+          )}
+
+          <SectionCard
+            title="Assigned deliveries"
+            description="Delivery assignments will appear here."
+            headerRight={
+              <PrimaryButton
+                title="Sign out"
+                variant="outline"
+                onPress={() => void handleSignOut()}
+                style={styles.signOutButton}
+              />
+            }>
+            <Text style={styles.emptyState}>No deliveries are available right now.</Text>
+          </SectionCard>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screenRoot: {
+    flex: 1,
+  },
   safeArea: {
     flex: 1,
     backgroundColor: Colors.light.background,

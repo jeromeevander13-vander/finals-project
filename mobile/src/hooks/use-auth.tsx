@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 
-import { apiFetch, fetchCurrentUser, login } from '@/api/client';
+import { apiFetch, fetchCurrentUser, login, register } from '@/api/client';
 import { getAuthToken, removeAuthToken } from '@/api/storage';
 
 type AuthContextValue = {
@@ -10,6 +10,12 @@ type AuthContextValue = {
   restoreError: string | null;
   restoreSession: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
+  signUp: (
+    name: string,
+    email: string,
+    password: string,
+    passwordConfirmation: string,
+  ) => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -70,6 +76,20 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setToken(savedToken);
   }, []);
 
+  const signUp = useCallback(
+    async (name: string, email: string, password: string, passwordConfirmation: string) => {
+      await register(name, email, password, passwordConfirmation);
+      const savedToken = await getAuthToken();
+
+      if (!savedToken) {
+        throw new Error('Registration succeeded, but the authentication token was not saved.');
+      }
+
+      setToken(savedToken);
+    },
+    [],
+  );
+
   const signOut = useCallback(async () => {
     const response = await apiFetch('/mobile/logout', { method: 'POST' });
 
@@ -88,9 +108,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
       restoreError,
       restoreSession,
       signIn,
+      signUp,
       signOut,
     }),
-    [isLoading, restoreError, restoreSession, signIn, signOut, token],
+    [isLoading, restoreError, restoreSession, signIn, signUp, signOut, token],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
