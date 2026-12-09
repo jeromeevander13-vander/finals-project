@@ -4,17 +4,20 @@ import type { PropsWithChildren } from 'react';
 export type CatalogCategory = {
   id: string;
   name: string;
+  imageUri: string | null;
 };
 
 export type CatalogProduct = {
   id: string;
   name: string;
   categoryId: string;
+  imageUri: string | null;
   subtitle: string;
   price: number;
   originalPrice: number | null;
   tag: string | null;
   stock: number;
+  shippingFee: number;
 };
 
 export type OrderStatus = 'Pending' | 'Preparing' | 'Out for Delivery' | 'Delivered';
@@ -25,6 +28,7 @@ export type CatalogOrderLine = {
   categoryName: string;
   quantity: number;
   unitPrice: number;
+  unitShippingFee: number;
 };
 
 export type CatalogOrder = {
@@ -48,7 +52,7 @@ type CatalogContextValue = {
   categories: CatalogCategory[];
   products: CatalogProduct[];
   orders: CatalogOrder[];
-  addCategory: (name: string) => void;
+  addCategory: (name: string, imageUri: string | null) => void;
   deleteCategory: (categoryId: string) => void;
   addProduct: (product: CatalogProductInput) => void;
   updateProduct: (productId: string, product: CatalogProductInput) => void;
@@ -69,7 +73,7 @@ export function CatalogProvider({ children }: PropsWithChildren) {
   const [orders, setOrders] = useState<CatalogOrder[]>([]);
 
   const addCategory = useCallback(
-    (rawName: string) => {
+    (rawName: string, imageUri: string | null) => {
       const name = rawName.trim();
 
       if (!name) {
@@ -80,7 +84,7 @@ export function CatalogProvider({ children }: PropsWithChildren) {
         throw new Error('A category with this name already exists.');
       }
 
-      setCategories((current) => [...current, { id: createId('category'), name }]);
+      setCategories((current) => [...current, { id: createId('category'), name, imageUri }]);
     },
     [categories],
   );
@@ -108,6 +112,10 @@ export function CatalogProvider({ children }: PropsWithChildren) {
         throw new Error('Choose an existing category for this product.');
       }
 
+      if (!Number.isFinite(product.shippingFee) || product.shippingFee < 0) {
+        throw new Error('Shipping fee must be a non-negative amount.');
+      }
+
       setProducts((current) => [...current, { ...product, id: createId('product') }]);
     },
     [categories],
@@ -117,6 +125,10 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     (productId: string, product: CatalogProductInput) => {
       if (!categories.some((category) => category.id === product.categoryId)) {
         throw new Error('Choose an existing category for this product.');
+      }
+
+      if (!Number.isFinite(product.shippingFee) || product.shippingFee < 0) {
+        throw new Error('Shipping fee must be a non-negative amount.');
       }
 
       if (!products.some((item) => item.id === productId)) {

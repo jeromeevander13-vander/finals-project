@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { useMemo, useState } from 'react';
 import {
@@ -46,13 +47,24 @@ function ProductCard({
   return (
     <View style={[styles.productCard, { width }]}>
       <View style={styles.productArt}>
-        <View style={styles.artOrb} />
-        <SymbolView
-          accessibilityLabel={`${product.name} product placeholder`}
-          name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
-          size={44}
-          tintColor="#D87536"
-        />
+        {product.imageUri ? (
+          <Image
+            accessibilityLabel={`${product.name} product image`}
+            contentFit="cover"
+            source={{ uri: product.imageUri }}
+            style={styles.productImage}
+          />
+        ) : (
+          <>
+            <View style={styles.artOrb} />
+            <SymbolView
+              accessibilityLabel={`${product.name} product placeholder`}
+              name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
+              size={44}
+              tintColor="#D87536"
+            />
+          </>
+        )}
         {product.tag && (
           <View style={styles.productBadge}>
             <Text numberOfLines={1} style={styles.productBadgeText}>
@@ -83,6 +95,11 @@ function ProductCard({
         </Text>
         <Text numberOfLines={1} style={styles.productDetail}>
           {product.subtitle}
+        </Text>
+        <Text style={styles.productShippingFee}>
+          {product.shippingFee === 0
+            ? 'Free shipping'
+            : `${formatPrice(product.shippingFee)} shipping / item`}
         </Text>
         <View style={styles.productBuyRow}>
           <View style={styles.priceGroup}>
@@ -170,7 +187,10 @@ export function GrabitStorefront({
     [cart, products],
   );
   const subtotal = cartItems.reduce((total, item) => total + item.product.price * item.quantity, 0);
-  const deliveryFee = subtotal === 0 || subtotal >= 999 ? 0 : 49;
+  const deliveryFee = cartItems.reduce(
+    (totalFee, item) => totalFee + item.product.shippingFee * item.quantity,
+    0,
+  );
   const total = subtotal + deliveryFee;
   const productCardWidth = Math.floor((Math.min(windowWidth, 940) - 48 - 12) / 2);
 
@@ -245,6 +265,7 @@ export function GrabitStorefront({
           categoryName: categoryNameById.get(product.categoryId) ?? 'Uncategorized',
           quantity,
           unitPrice: product.price,
+          unitShippingFee: product.shippingFee,
         })),
         subtotal,
         deliveryFee,
@@ -429,7 +450,7 @@ export function GrabitStorefront({
                 contentContainerStyle={styles.categoryRow}
                 horizontal
                 showsHorizontalScrollIndicator={false}>
-                {[{ id: null, name: 'All' }, ...categories].map((category) => {
+                {[{ id: null, name: 'All', imageUri: null }, ...categories].map((category) => {
                   const isActive = activeCategoryId === category.id;
 
                   return (
@@ -443,6 +464,14 @@ export function GrabitStorefront({
                         isActive && styles.activeCategoryPill,
                         pressed && styles.pressed,
                       ]}>
+                        {category.imageUri && (
+                          <Image
+                            accessibilityLabel={`${category.name} category image`}
+                            contentFit="cover"
+                            source={{ uri: category.imageUri }}
+                            style={styles.categoryPillImage}
+                          />
+                        )}
                       <Text style={[styles.categoryText, isActive && styles.activeCategoryText]}>
                         {category.name}
                       </Text>
@@ -563,15 +592,29 @@ export function GrabitStorefront({
                       {index > 0 && <View style={styles.divider} />}
                       <View style={styles.cartItem}>
                         <View style={styles.cartItemArt}>
-                          <SymbolView
-                            name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
-                            size={23}
-                            tintColor="#D87536"
-                          />
+                          {product.imageUri ? (
+                            <Image
+                              accessibilityLabel={`${product.name} cart image`}
+                              contentFit="cover"
+                              source={{ uri: product.imageUri }}
+                              style={styles.cartItemImage}
+                            />
+                          ) : (
+                            <SymbolView
+                              name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
+                              size={23}
+                              tintColor="#D87536"
+                            />
+                          )}
                         </View>
                         <View style={styles.cartItemInfo}>
                           <Text style={styles.cartItemName}>{product.name}</Text>
                           <Text style={styles.cartItemDetail}>{formatPrice(product.price)} each</Text>
+                          <Text style={styles.cartItemShipping}>
+                            {product.shippingFee === 0
+                              ? 'Free shipping'
+                              : `${formatPrice(product.shippingFee)} shipping each`}
+                          </Text>
                           <Text style={styles.cartItemTotal}>
                             {formatPrice(product.price * quantity)}
                           </Text>
@@ -646,7 +689,7 @@ export function GrabitStorefront({
                     />
                   </Pressable>
                   <Text style={styles.checkoutNote}>
-                    Your order appears in Seller Center immediately.
+                    Delivery fees are calculated from each item&apos;s shipping fee.
                   </Text>
                 </View>
               </>
@@ -710,14 +753,27 @@ export function GrabitStorefront({
                     <View style={styles.divider} />
                     {order.items.map((item) => (
                       <View key={`${order.id}-${item.productId}`} style={styles.orderItemRow}>
-                        <Text numberOfLines={1} style={styles.orderItemName}>
-                          {item.quantity} × {item.productName}
-                        </Text>
+                        <View style={styles.orderItemCopy}>
+                          <Text numberOfLines={1} style={styles.orderItemName}>
+                            {item.quantity} × {item.productName}
+                          </Text>
+                          {item.unitShippingFee > 0 && (
+                            <Text style={styles.orderItemShipping}>
+                              {formatPrice(item.unitShippingFee)} shipping per item
+                            </Text>
+                          )}
+                        </View>
                         <Text style={styles.orderItemPrice}>
                           {formatPrice(item.unitPrice * item.quantity)}
                         </Text>
                       </View>
                     ))}
+                    <View style={styles.summaryRow}>
+                      <Text style={styles.summaryLabel}>Delivery fee</Text>
+                      <Text style={order.deliveryFee === 0 ? styles.freeDelivery : styles.summaryValue}>
+                        {order.deliveryFee === 0 ? 'FREE' : formatPrice(order.deliveryFee)}
+                      </Text>
+                    </View>
                     <View style={[styles.divider, styles.summaryDivider]} />
                     <View style={styles.orderFooter}>
                       <Text style={styles.orderPayment}>{order.paymentMethod}</Text>
@@ -1087,14 +1143,21 @@ const styles = StyleSheet.create({
   },
   categoryPill: {
     minHeight: 35,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
     paddingHorizontal: 14,
     borderRadius: 20,
     backgroundColor: '#F0EBE5',
   },
   activeCategoryPill: {
     backgroundColor: '#FF6B00',
+  },
+  categoryPillImage: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
   },
   categoryText: {
     color: '#62584F',
@@ -1144,6 +1207,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
     backgroundColor: '#F6EAE0',
+  },
+  productImage: {
+    width: '100%',
+    height: '100%',
   },
   artOrb: {
     position: 'absolute',
@@ -1198,6 +1265,11 @@ const styles = StyleSheet.create({
   productDetail: {
     color: '#92877D',
     fontSize: 9,
+  },
+  productShippingFee: {
+    color: '#8A5A3D',
+    fontSize: 8,
+    fontWeight: '700',
   },
   productBuyRow: {
     minHeight: 33,
@@ -1339,6 +1411,10 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: '#F6EAE0',
   },
+  cartItemImage: {
+    width: '100%',
+    height: '100%',
+  },
   cartItemInfo: {
     flex: 1,
     minWidth: 0,
@@ -1352,6 +1428,10 @@ const styles = StyleSheet.create({
   cartItemDetail: {
     color: '#978B80',
     fontSize: 10,
+  },
+  cartItemShipping: {
+    color: '#8A5A3D',
+    fontSize: 9,
   },
   cartItemTotal: {
     marginTop: 2,
@@ -1563,10 +1643,19 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 4,
   },
+  orderItemCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
   orderItemName: {
     flex: 1,
     color: '#6B6057',
     fontSize: 10,
+  },
+  orderItemShipping: {
+    color: '#8A5A3D',
+    fontSize: 8,
   },
   orderItemPrice: {
     color: '#51463D',

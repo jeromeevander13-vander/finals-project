@@ -1,3 +1,5 @@
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { SymbolView } from 'expo-symbols';
 import { useMemo, useState } from 'react';
 import {
@@ -32,8 +34,10 @@ type AdminDashboardProps = {
 type ProductDraft = {
   name: string;
   categoryId: string;
+  imageUri: string | null;
   price: string;
   originalPrice: string;
+  shippingFee: string;
   tag: string;
   subtitle: string;
   stock: string;
@@ -55,12 +59,25 @@ function emptyProductDraft(): ProductDraft {
   return {
     name: '',
     categoryId: '',
+    imageUri: null,
     price: '',
     originalPrice: '',
+    shippingFee: '0',
     tag: '',
     subtitle: '',
     stock: '',
   };
+}
+
+async function chooseImageFromLibrary(): Promise<string | null> {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.85,
+  });
+
+  return result.canceled ? null : result.assets[0]?.uri ?? null;
 }
 
 function FormField({
@@ -108,12 +125,23 @@ function AdminProductCard({
   return (
     <View style={[styles.productCard, { width }]}>
       <View style={styles.productArt}>
-        <View style={styles.productArtOrb} />
-        <SymbolView
-          name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
-          size={38}
-          tintColor="#D87536"
-        />
+        {product.imageUri ? (
+          <Image
+            accessibilityLabel={`${product.name} product image`}
+            contentFit="cover"
+            source={{ uri: product.imageUri }}
+            style={styles.productImage}
+          />
+        ) : (
+          <>
+            <View style={styles.productArtOrb} />
+            <SymbolView
+              name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
+              size={38}
+              tintColor="#D87536"
+            />
+          </>
+        )}
         {product.tag && (
           <View style={styles.productTag}>
             <Text numberOfLines={1} style={styles.productTagText}>
@@ -141,6 +169,11 @@ function AdminProductCard({
             {product.stock} in stock
           </Text>
         </View>
+        <Text style={styles.productShippingFee}>
+          {product.shippingFee === 0
+            ? 'Free shipping'
+            : `${formatPrice(product.shippingFee)} shipping / item`}
+        </Text>
         <View style={styles.productActions}>
           <Pressable
             accessibilityRole="button"
@@ -221,6 +254,7 @@ export function GrabitAdminDashboard({
   } = useCatalog();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [categoryName, setCategoryName] = useState('');
+  const [categoryImageUri, setCategoryImageUri] = useState<string | null>(null);
   const [productDraft, setProductDraft] = useState<ProductDraft>(emptyProductDraft);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('All');
@@ -236,11 +270,38 @@ export function GrabitAdminDashboard({
 
   function handleAddCategory() {
     try {
-      addCategory(categoryName);
+      addCategory(categoryName, categoryImageUri);
       setCategoryName('');
+      setCategoryImageUri(null);
       setFeedback('Category added to your store.');
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : 'Unable to add this category.');
+    }
+  }
+
+  async function handlePickCategoryImage() {
+    try {
+      const imageUri = await chooseImageFromLibrary();
+
+      if (imageUri) {
+        setCategoryImageUri(imageUri);
+        setFeedback(null);
+      }
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Unable to select this category image.');
+    }
+  }
+
+  async function handlePickProductImage() {
+    try {
+      const imageUri = await chooseImageFromLibrary();
+
+      if (imageUri) {
+        setProductDraft((current) => ({ ...current, imageUri }));
+        setFeedback(null);
+      }
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Unable to select this product image.');
     }
   }
 
@@ -258,8 +319,10 @@ export function GrabitAdminDashboard({
     setProductDraft({
       name: product.name,
       categoryId: product.categoryId,
+      imageUri: product.imageUri,
       price: String(product.price),
       originalPrice: product.originalPrice === null ? '' : String(product.originalPrice),
+      shippingFee: String(product.shippingFee),
       tag: product.tag ?? '',
       subtitle: product.subtitle,
       stock: String(product.stock),
@@ -279,6 +342,9 @@ export function GrabitAdminDashboard({
     const originalPrice = productDraft.originalPrice.trim()
       ? Number(productDraft.originalPrice)
       : null;
+    const shippingFee = productDraft.shippingFee.trim()
+      ? Number(productDraft.shippingFee)
+      : 0;
     const stock = Number(productDraft.stock);
 
     if (!productDraft.name.trim()) {
@@ -301,6 +367,11 @@ export function GrabitAdminDashboard({
       return;
     }
 
+    if (!Number.isFinite(shippingFee) || shippingFee < 0) {
+      setFeedback('Shipping fee must be zero or more.');
+      return;
+    }
+
     if (!Number.isInteger(stock) || stock < 0) {
       setFeedback('Enter a whole number for stock.');
       return;
@@ -309,9 +380,11 @@ export function GrabitAdminDashboard({
     const product: CatalogProductInput = {
       name: productDraft.name.trim(),
       categoryId: productDraft.categoryId,
+      imageUri: productDraft.imageUri,
       subtitle: productDraft.subtitle.trim(),
       price,
       originalPrice,
+      shippingFee,
       tag: productDraft.tag.trim() || null,
       stock,
     };
@@ -547,6 +620,49 @@ export function GrabitAdminDashboard({
                   <Text style={styles.orangeButtonText}>Add Category</Text>
                 </Pressable>
               </View>
+              <View style={styles.imagePickerRow}>
+                <View style={styles.photoPreview}>
+                  {categoryImageUri ? (
+                    <Image
+                      accessibilityLabel="Category image preview"
+                      contentFit="cover"
+                      source={{ uri: categoryImageUri }}
+                      style={styles.photoPreviewImage}
+                    />
+                  ) : (
+                    <SymbolView
+                      name={{ ios: 'square.grid.3x3.fill', android: 'category', web: 'category' }}
+                      size={18}
+                      tintColor="#D87536"
+                    />
+                  )}
+                </View>
+                <View style={styles.imagePickerCopy}>
+                  <Text style={styles.imagePickerTitle}>Category image</Text>
+                  <Text style={styles.imagePickerHint}>Optional storefront thumbnail</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void handlePickCategoryImage()}
+                  style={({ pressed }) => [styles.imagePickButton, pressed && styles.pressed]}>
+                  <Text style={styles.imagePickText}>
+                    {categoryImageUri ? 'Change' : 'Choose'}
+                  </Text>
+                </Pressable>
+                {categoryImageUri && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove category image"
+                    onPress={() => setCategoryImageUri(null)}
+                    style={styles.removeImageButton}>
+                    <SymbolView
+                      name={{ ios: 'xmark', android: 'close', web: 'close' }}
+                      size={13}
+                      tintColor="#8A6D57"
+                    />
+                  </Pressable>
+                )}
+              </View>
             </View>
 
             <View style={styles.sectionHeading}>
@@ -567,11 +683,20 @@ export function GrabitAdminDashboard({
                   return (
                     <View key={category.id} style={styles.categoryCard}>
                       <View style={styles.categoryChipIcon}>
-                        <SymbolView
-                          name={{ ios: 'square.grid.3x3.fill', android: 'category', web: 'category' }}
-                          size={16}
-                          tintColor="#FF6B00"
-                        />
+                        {category.imageUri ? (
+                          <Image
+                            accessibilityLabel={`${category.name} category image`}
+                            contentFit="cover"
+                            source={{ uri: category.imageUri }}
+                            style={styles.categoryCardImage}
+                          />
+                        ) : (
+                          <SymbolView
+                            name={{ ios: 'square.grid.3x3.fill', android: 'category', web: 'category' }}
+                            size={16}
+                            tintColor="#FF6B00"
+                          />
+                        )}
                       </View>
                       <View style={styles.categoryCardCopy}>
                         <Text numberOfLines={1} style={styles.categoryCardName}>
@@ -658,6 +783,15 @@ export function GrabitAdminDashboard({
                 </View>
               </View>
               <FormField
+                label="Shipping fee per item (₱)"
+                keyboardType="decimal-pad"
+                onChangeText={(value) =>
+                  setProductDraft((current) => ({ ...current, shippingFee: value }))
+                }
+                placeholder="0.00"
+                value={productDraft.shippingFee}
+              />
+              <FormField
                 label="Short Subtitle"
                 onChangeText={(value) => setProductDraft((current) => ({ ...current, subtitle: value }))}
                 placeholder="A short, helpful description"
@@ -720,6 +854,52 @@ export function GrabitAdminDashboard({
                   <Text style={styles.categoryNeededAction}>Manage categories</Text>
                 </Pressable>
               )}
+
+              <View style={styles.imagePickerRow}>
+                <View style={styles.photoPreview}>
+                  {productDraft.imageUri ? (
+                    <Image
+                      accessibilityLabel="Product image preview"
+                      contentFit="cover"
+                      source={{ uri: productDraft.imageUri }}
+                      style={styles.photoPreviewImage}
+                    />
+                  ) : (
+                    <SymbolView
+                      name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
+                      size={18}
+                      tintColor="#D87536"
+                    />
+                  )}
+                </View>
+                <View style={styles.imagePickerCopy}>
+                  <Text style={styles.imagePickerTitle}>Product image</Text>
+                  <Text style={styles.imagePickerHint}>Optional square photo</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void handlePickProductImage()}
+                  style={({ pressed }) => [styles.imagePickButton, pressed && styles.pressed]}>
+                  <Text style={styles.imagePickText}>
+                    {productDraft.imageUri ? 'Change' : 'Choose'}
+                  </Text>
+                </Pressable>
+                {productDraft.imageUri && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove product image"
+                    onPress={() =>
+                      setProductDraft((current) => ({ ...current, imageUri: null }))
+                    }
+                    style={styles.removeImageButton}>
+                    <SymbolView
+                      name={{ ios: 'xmark', android: 'close', web: 'close' }}
+                      size={13}
+                      tintColor="#8A6D57"
+                    />
+                  </Pressable>
+                )}
+              </View>
 
               <Pressable
                 accessibilityRole="button"
@@ -830,6 +1010,12 @@ export function GrabitAdminDashboard({
                             </Text>
                           </View>
                         ))}
+                      </View>
+                      <View style={styles.orderDeliveryRow}>
+                        <Text style={styles.orderDeliveryLabel}>Delivery fee</Text>
+                        <Text style={styles.orderDeliveryValue}>
+                          {order.deliveryFee === 0 ? 'FREE' : formatPrice(order.deliveryFee)}
+                        </Text>
                       </View>
                       <View style={[styles.divider, styles.orderDivider]} />
                       <View style={styles.orderTotals}>
@@ -1396,6 +1582,60 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 11,
   },
+  imagePickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+  },
+  photoPreview: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    borderRadius: 12,
+    backgroundColor: '#FFF0E6',
+  },
+  photoPreviewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  imagePickerCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  imagePickerTitle: {
+    color: '#594B40',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  imagePickerHint: {
+    color: '#978B80',
+    fontSize: 8,
+  },
+  imagePickButton: {
+    minHeight: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    borderRadius: 11,
+    backgroundColor: '#FFF0E6',
+  },
+  imagePickText: {
+    color: '#E76000',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  removeImageButton: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: '#F6F1EC',
+  },
   categoryInput: {
     flex: 1,
     minWidth: 0,
@@ -1453,6 +1693,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 11,
     backgroundColor: '#FFF0E6',
+    overflow: 'hidden',
+  },
+  categoryCardImage: {
+    width: '100%',
+    height: '100%',
   },
   categoryCardCopy: {
     flex: 1,
@@ -1612,6 +1857,10 @@ const styles = StyleSheet.create({
     borderRadius: 33,
     backgroundColor: 'rgba(255,255,255,0.6)',
   },
+  productImage: {
+    width: '100%',
+    height: '100%',
+  },
   productTag: {
     position: 'absolute',
     left: 7,
@@ -1646,6 +1895,12 @@ const styles = StyleSheet.create({
   productSubtitle: {
     color: '#95897F',
     fontSize: 8,
+  },
+  productShippingFee: {
+    marginTop: 2,
+    color: '#8A5A3D',
+    fontSize: 8,
+    fontWeight: '700',
   },
   priceStockRow: {
     flexDirection: 'row',
@@ -1789,6 +2044,20 @@ const styles = StyleSheet.create({
     fontSize: 9,
   },
   orderLineTotal: {
+    color: '#51463D',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  orderDeliveryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 9,
+  },
+  orderDeliveryLabel: {
+    color: '#887C72',
+    fontSize: 9,
+  },
+  orderDeliveryValue: {
     color: '#51463D',
     fontSize: 9,
     fontWeight: '700',
