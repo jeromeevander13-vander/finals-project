@@ -1,6 +1,20 @@
 import { getApiBaseUrl } from './config';
 import { getAuthToken, saveAuthToken } from './storage';
 
+export type ApiUser = {
+  id: number;
+  name: string;
+  email: string;
+  role?: string | null;
+};
+
+type AuthResponse = {
+  message?: string;
+  token?: string;
+  user?: ApiUser;
+  errors?: Record<string, string[]>;
+};
+
 export async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/json');
@@ -29,7 +43,7 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
   }
 }
 
-export async function login(email: string, password: string) {
+export async function login(email: string, password: string): Promise<{ token: string; user: ApiUser }> {
   const response = await apiFetch('/mobile/login', {
     method: 'POST',
     headers: {
@@ -37,14 +51,18 @@ export async function login(email: string, password: string) {
     },
     body: JSON.stringify({ email, password }),
   });
-  const data = await response.json();
+  const data = (await response.json()) as AuthResponse;
 
   if (!response.ok) {
     throw new Error(data.message || 'Login failed');
   }
 
+  if (!data.token || !data.user) {
+    throw new Error('Login succeeded, but the server did not return a user and token.');
+  }
+
   await saveAuthToken(data.token);
-  return data;
+  return { token: data.token, user: data.user };
 }
 
 export async function register(
@@ -52,7 +70,7 @@ export async function register(
   email: string,
   password: string,
   passwordConfirmation: string,
-) {
+): Promise<{ token: string; user: ApiUser }> {
   const response = await apiFetch('/mobile/register', {
     method: 'POST',
     headers: {
@@ -65,26 +83,22 @@ export async function register(
       password_confirmation: passwordConfirmation,
     }),
   });
-  const data = (await response.json()) as {
-    message?: string;
-    errors?: Record<string, string[]>;
-    token?: string;
-  };
+  const data = (await response.json()) as AuthResponse;
 
   if (!response.ok) {
     const validationMessage = data.errors ? Object.values(data.errors).flat()[0] : undefined;
     throw new Error(validationMessage || data.message || 'Registration failed');
   }
 
-  if (!data.token) {
-    throw new Error('Registration succeeded, but no authentication token was returned.');
+  if (!data.token || !data.user) {
+    throw new Error('Registration succeeded, but the server did not return a user and token.');
   }
 
   await saveAuthToken(data.token);
-  return data;
+  return { token: data.token, user: data.user };
 }
 
-export async function fetchCurrentUser() {
+export async function fetchCurrentUser(): Promise<{ user: ApiUser }> {
   const response = await apiFetch('/mobile/me');
 
   if (response.status === 401) {
@@ -95,5 +109,11 @@ export async function fetchCurrentUser() {
     throw new Error(`Unable to validate the session (${response.status}).`);
   }
 
-  return response.json();
+  const data = (await response.json()) as { user?: ApiUser };
+
+  if (!data.user) {
+    throw new Error('The server did not return the signed-in user.');
+  }
+
+  return { user: data.user };
 }

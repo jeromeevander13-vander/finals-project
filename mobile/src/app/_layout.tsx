@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View, useColorScheme } from 'react
 
 import { ErrorBanner } from '@/components/error-banner';
 import { Colors, SpacingTokens } from '@/constants/theme';
+import { CatalogProvider } from '@/hooks/use-catalog';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 
 function RootStack() {
@@ -40,13 +41,20 @@ function RootStack() {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <RootStack />
-    </AuthProvider>
+    <View style={styles.root}>
+      <AuthProvider>
+        <CatalogProvider>
+          <RootStack />
+        </CatalogProvider>
+      </AuthProvider>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   stackContent: {
     backgroundColor: Colors.light.background,
   },

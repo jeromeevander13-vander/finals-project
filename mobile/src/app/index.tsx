@@ -4,11 +4,19 @@ import { StyleSheet, View } from 'react-native';
 import { useAuth } from '@/hooks/use-auth';
 
 export default function IndexScreen() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
 
   return (
     <View style={styles.root}>
-      <Redirect href={isAuthenticated ? '/deliveries' : '/login'} />
+      <Redirect
+        href={
+          isAuthenticated
+            ? user?.role === 'admin'
+              ? '/admin'
+              : '/deliveries'
+            : '/login'
+        }
+      />
     </View>
   );
 }

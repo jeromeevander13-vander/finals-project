@@ -12,32 +12,9 @@ import {
 } from 'react-native';
 
 import { ShopTab, ShopTabBar } from '@/components/shop-tab-bar';
-
-type Category = 'Essentials' | 'Fashion' | 'Gadgets' | 'Groceries';
-type CategoryFilter = 'All' | Category | 'Deals';
-type PaymentMethod = 'Cash on Delivery' | 'GCash';
-
-type Product = {
-  id: string;
-  name: string;
-  detail: string;
-  category: Category;
-  price: number;
-  originalPrice?: number;
-  emoji: string;
-  artColor: string;
-  badge?: string;
-};
-
-type Order = {
-  id: string;
-  date: string;
-  items: { product: Product; quantity: number }[];
-  subtotal: number;
-  deliveryFee: number;
-  total: number;
-  paymentMethod: PaymentMethod;
-};
+import type { CatalogProduct } from '@/hooks/use-catalog';
+import { useCatalog } from '@/hooks/use-catalog';
+import { useAuth } from '@/hooks/use-auth';
 
 type GrabitStorefrontProps = {
   isSigningOut: boolean;
@@ -45,94 +22,21 @@ type GrabitStorefrontProps = {
   signOutError: string | null;
 };
 
-const categories: CategoryFilter[] = [
-  'All',
-  'Essentials',
-  'Fashion',
-  'Gadgets',
-  'Groceries',
-  'Deals',
-];
-
-const products: Product[] = [
-  {
-    id: 'bottle',
-    name: 'Hydro steel bottle',
-    detail: 'Keep it cool all day',
-    category: 'Essentials',
-    price: 349,
-    originalPrice: 499,
-    emoji: '🥤',
-    artColor: '#E8F0E7',
-    badge: 'BESTSELLER',
-  },
-  {
-    id: 'earbuds',
-    name: 'Everyday earbuds',
-    detail: 'Clear sound, all day',
-    category: 'Gadgets',
-    price: 1299,
-    originalPrice: 1599,
-    emoji: '🎧',
-    artColor: '#EBE9F7',
-    badge: '25% OFF',
-  },
-  {
-    id: 'tote',
-    name: 'Canvas tote bag',
-    detail: 'Made for daily carry',
-    category: 'Fashion',
-    price: 289,
-    originalPrice: 359,
-    emoji: '👜',
-    artColor: '#F6E9DA',
-  },
-  {
-    id: 'mangoes',
-    name: 'Cebu golden mangoes',
-    detail: 'Sweet & locally grown',
-    category: 'Groceries',
-    price: 189,
-    originalPrice: 229,
-    emoji: '🥭',
-    artColor: '#F7EFCF',
-    badge: 'LOCAL PICK',
-  },
-  {
-    id: 'coffee',
-    name: 'Local roast coffee',
-    detail: 'Freshly packed · 250g',
-    category: 'Groceries',
-    price: 359,
-    emoji: '☕',
-    artColor: '#F0E6DC',
-  },
-  {
-    id: 'desk-lamp',
-    name: 'Glow desk lamp',
-    detail: 'A warmer work setup',
-    category: 'Gadgets',
-    price: 899,
-    originalPrice: 1099,
-    emoji: '💡',
-    artColor: '#F8EBD6',
-    badge: 'DEAL',
-  },
-];
-
 function formatPrice(amount: number): string {
   return `₱${amount.toLocaleString('en-PH')}`;
 }
 
 function ProductCard({
   product,
+  categoryName,
   width,
   quantity,
   isWishlisted,
   onAdd,
   onToggleWishlist,
 }: {
-  product: Product;
+  product: CatalogProduct;
+  categoryName: string;
   width: number;
   quantity: number;
   isWishlisted: boolean;
@@ -141,14 +45,19 @@ function ProductCard({
 }) {
   return (
     <View style={[styles.productCard, { width }]}>
-      <View style={[styles.productArt, { backgroundColor: product.artColor }]}>
+      <View style={styles.productArt}>
         <View style={styles.artOrb} />
-        <Text accessibilityLabel={`${product.name} illustration`} style={styles.productEmoji}>
-          {product.emoji}
-        </Text>
-        {product.badge && (
+        <SymbolView
+          accessibilityLabel={`${product.name} product placeholder`}
+          name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
+          size={44}
+          tintColor="#D87536"
+        />
+        {product.tag && (
           <View style={styles.productBadge}>
-            <Text style={styles.productBadgeText}>{product.badge}</Text>
+            <Text numberOfLines={1} style={styles.productBadgeText}>
+              {product.tag}
+            </Text>
           </View>
         )}
         <Pressable
@@ -168,27 +77,34 @@ function ProductCard({
         </Pressable>
       </View>
       <View style={styles.productInfo}>
-        <Text style={styles.productCategory}>{product.category}</Text>
+        <Text style={styles.productCategory}>{categoryName}</Text>
         <Text numberOfLines={1} style={styles.productName}>
           {product.name}
         </Text>
         <Text numberOfLines={1} style={styles.productDetail}>
-          {product.detail}
+          {product.subtitle}
         </Text>
         <View style={styles.productBuyRow}>
           <View style={styles.priceGroup}>
             <Text style={styles.productPrice}>{formatPrice(product.price)}</Text>
-            {product.originalPrice && (
+            {product.originalPrice !== null && (
               <Text style={styles.originalPrice}>{formatPrice(product.originalPrice)}</Text>
             )}
           </View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Add ${product.name} to cart`}
+            disabled={product.stock === 0 || quantity >= product.stock}
             onPress={onAdd}
-            style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-            <Text style={styles.addButtonPlus}>+</Text>
-            <Text style={styles.addButtonText}>{quantity > 0 ? `${quantity} · Add` : 'Add'}</Text>
+            style={({ pressed }) => [
+              styles.addButton,
+              (product.stock === 0 || quantity >= product.stock) && styles.disabledAddButton,
+              pressed && styles.pressed,
+            ]}>
+            <Text style={styles.addButtonPlus}>{product.stock === 0 ? '' : '+'}</Text>
+            <Text style={styles.addButtonText}>
+              {product.stock === 0 ? 'Sold out' : quantity > 0 ? `${quantity} · Add` : 'Add'}
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -231,44 +147,59 @@ export function GrabitStorefront({
   onSignOut,
   signOutError,
 }: GrabitStorefrontProps) {
+  const { user } = useAuth();
+  const { categories, products, orders, placeOrder: saveOrder } = useCatalog();
   const { width: windowWidth } = useWindowDimensions();
   const [activeTab, setActiveTab] = useState<ShopTab>('home');
   const [address, setAddress] = useState('Estaca, Compostela, Cebu');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<CategoryFilter>('All');
+  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [wishlistedIds, setWishlistedIds] = useState<Set<string>>(() => new Set());
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash on Delivery');
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState<'Cash on Delivery' | 'GCash'>(
+    'Cash on Delivery',
+  );
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
-  const cartCount = Object.values(cart).reduce((total, quantity) => total + quantity, 0);
+  const cartCount = products.reduce((total, product) => total + (cart[product.id] ?? 0), 0);
   const cartItems = useMemo(
     () =>
       products.flatMap((product) =>
         cart[product.id] ? [{ product, quantity: cart[product.id] }] : [],
       ),
-    [cart],
+    [cart, products],
   );
   const subtotal = cartItems.reduce((total, item) => total + item.product.price * item.quantity, 0);
   const deliveryFee = subtotal === 0 || subtotal >= 999 ? 0 : 49;
   const total = subtotal + deliveryFee;
   const productCardWidth = Math.floor((Math.min(windowWidth, 940) - 48 - 12) / 2);
 
+  const categoryNameById = new Map(categories.map((category) => [category.id, category.name]));
   const visibleProducts = products.filter((product) => {
-    const matchesCategory =
-      activeCategory === 'All' ||
-      (activeCategory === 'Deals'
-        ? Boolean(product.originalPrice)
-        : product.category === activeCategory);
+    const matchesCategory = activeCategoryId === null || product.categoryId === activeCategoryId;
     const normalizedQuery = searchQuery.trim().toLowerCase();
     const matchesSearch =
       !normalizedQuery ||
-      `${product.name} ${product.detail} ${product.category}`.toLowerCase().includes(normalizedQuery);
+      `${product.name} ${product.subtitle} ${categoryNameById.get(product.categoryId) ?? ''}`
+        .toLowerCase()
+        .includes(normalizedQuery);
 
     return matchesCategory && matchesSearch;
   });
 
   function updateQuantity(productId: string, delta: number) {
+    const product = products.find((item) => item.id === productId);
+
+    if (!product) {
+      setCheckoutError('This product is no longer available.');
+      return;
+    }
+
+    if (delta > 0 && (cart[productId] ?? 0) >= product.stock) {
+      setCheckoutError(`Only ${product.stock} ${product.name} available.`);
+      return;
+    }
+
     setCart((current) => {
       const nextQuantity = (current[productId] ?? 0) + delta;
       const nextCart = { ...current };
@@ -281,6 +212,7 @@ export function GrabitStorefront({
 
       return nextCart;
     });
+    setCheckoutError(null);
   }
 
   function toggleWishlist(productId: string) {
@@ -302,24 +234,29 @@ export function GrabitStorefront({
       return;
     }
 
-    const order: Order = {
-      id: `GB-${Date.now().toString().slice(-6)}`,
-      date: new Date().toLocaleString('en-PH', {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-      }),
-      items: cartItems,
-      subtotal,
-      deliveryFee,
-      total,
-      paymentMethod,
-    };
-
-    setOrders((current) => [order, ...current]);
-    setCart({});
-    setActiveTab('orders');
+    try {
+      saveOrder({
+        customerName: user?.name ?? 'GrabIt customer',
+        customerEmail: user?.email ?? '',
+        shippingAddress: address.trim(),
+        items: cartItems.map(({ product, quantity }) => ({
+          productId: product.id,
+          productName: product.name,
+          categoryName: categoryNameById.get(product.categoryId) ?? 'Uncategorized',
+          quantity,
+          unitPrice: product.price,
+        })),
+        subtotal,
+        deliveryFee,
+        total,
+        paymentMethod,
+      });
+      setCart({});
+      setCheckoutError(null);
+      setActiveTab('orders');
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Unable to place this order.');
+    }
   }
 
   return (
@@ -412,6 +349,14 @@ export function GrabitStorefront({
           </Pressable>
         </View>
       )}
+      {checkoutError && (
+        <View accessibilityRole="alert" style={styles.errorAlert}>
+          <Text style={styles.errorText}>{checkoutError}</Text>
+          <Pressable accessibilityRole="button" onPress={() => setCheckoutError(null)}>
+            <Text style={styles.retryText}>Dismiss</Text>
+          </Pressable>
+        </View>
+      )}
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -428,7 +373,10 @@ export function GrabitStorefront({
                 <Text style={styles.promoSubtitle}>Good finds from shops right around you.</Text>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setActiveCategory('Deals')}
+                  onPress={() => {
+                    setActiveCategoryId(null);
+                    setSearchQuery('');
+                  }}
                   style={({ pressed }) => [styles.promoButton, pressed && styles.pressed]}>
                   <Text style={styles.promoButtonText}>Shop Now</Text>
                   <SymbolView
@@ -455,54 +403,75 @@ export function GrabitStorefront({
             <View style={styles.sectionHeading}>
               <View>
                 <Text style={styles.sectionTitle}>Categories</Text>
-                <Text style={styles.sectionCaption}>A little something for every day</Text>
+                <Text style={styles.sectionCaption}>
+                  {categories.length > 0
+                    ? `${categories.length} ${categories.length === 1 ? 'category' : 'categories'} to explore`
+                    : 'Browse collections from your neighborhood'}
+                </Text>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setActiveCategory('All')}
-                style={styles.seeAllButton}>
-                <Text style={styles.seeAllText}>See all</Text>
-                <SymbolView
-                  name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
-                  size={12}
-                  tintColor="#FF6B00"
-                />
-              </Pressable>
+              {categories.length > 0 && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setActiveCategoryId(null)}
+                  style={styles.seeAllButton}>
+                  <Text style={styles.seeAllText}>See all</Text>
+                  <SymbolView
+                    name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+                    size={12}
+                    tintColor="#FF6B00"
+                  />
+                </Pressable>
+              )}
             </View>
 
-            <ScrollView
-              contentContainerStyle={styles.categoryRow}
-              horizontal
-              showsHorizontalScrollIndicator={false}>
-              {categories.map((category) => {
-                const isActive = activeCategory === category;
+            {categories.length > 0 ? (
+              <ScrollView
+                contentContainerStyle={styles.categoryRow}
+                horizontal
+                showsHorizontalScrollIndicator={false}>
+                {[{ id: null, name: 'All' }, ...categories].map((category) => {
+                  const isActive = activeCategoryId === category.id;
 
-                return (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isActive }}
-                    key={category}
-                    onPress={() => setActiveCategory(category)}
-                    style={({ pressed }) => [
-                      styles.categoryPill,
-                      isActive && styles.activeCategoryPill,
-                      pressed && styles.pressed,
-                    ]}>
-                    <Text style={[styles.categoryText, isActive && styles.activeCategoryText]}>
-                      {category}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isActive }}
+                      key={category.id ?? 'all-categories'}
+                      onPress={() => setActiveCategoryId(category.id)}
+                      style={({ pressed }) => [
+                        styles.categoryPill,
+                        isActive && styles.activeCategoryPill,
+                        pressed && styles.pressed,
+                      ]}>
+                      <Text style={[styles.categoryText, isActive && styles.activeCategoryText]}>
+                        {category.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : (
+              <View style={styles.categoryEmptyNotice}>
+                <SymbolView
+                  name={{ ios: 'square.grid.3x3', android: 'category', web: 'category' }}
+                  size={16}
+                  tintColor="#D87536"
+                />
+                <Text style={styles.categoryEmptyText}>
+                  Categories will appear once added by Admin
+                </Text>
+              </View>
+            )}
 
             <View style={styles.sectionHeading}>
               <View>
                 <Text style={styles.sectionTitle}>
-                  {activeCategory === 'All' ? 'Popular near you' : activeCategory}
+                  {activeCategoryId
+                    ? categoryNameById.get(activeCategoryId) ?? 'Products'
+                    : 'Popular near you'}
                 </Text>
                 <Text style={styles.sectionCaption}>
-                  {visibleProducts.length} handpicked {visibleProducts.length === 1 ? 'find' : 'finds'}
+                  {products.length} {products.length === 1 ? 'product' : 'products'} in the store
                 </Text>
               </View>
               <View style={styles.localBadge}>
@@ -517,6 +486,7 @@ export function GrabitStorefront({
                   <ProductCard
                     key={product.id}
                     product={product}
+                    categoryName={categoryNameById.get(product.categoryId) ?? 'Uncategorized'}
                     width={productCardWidth}
                     quantity={cart[product.id] ?? 0}
                     isWishlisted={wishlistedIds.has(product.id)}
@@ -527,18 +497,26 @@ export function GrabitStorefront({
               </View>
             ) : (
               <View style={styles.emptyCard}>
-                <Text style={styles.emptyEmoji}>🔎</Text>
-                <Text style={styles.emptyTitle}>No finds just yet</Text>
-                <Text style={styles.emptyCaption}>Try another search or browse all categories.</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setSearchQuery('');
-                    setActiveCategory('All');
-                  }}
-                  style={styles.resetButton}>
-                  <Text style={styles.resetButtonText}>Browse everything</Text>
-                </Pressable>
+                <Text style={styles.emptyEmoji}>{products.length === 0 ? '🛍️' : '🔎'}</Text>
+                <Text style={styles.emptyTitle}>
+                  {products.length === 0 ? 'No products listed yet' : 'No matching products'}
+                </Text>
+                <Text style={styles.emptyCaption}>
+                  {products.length === 0
+                    ? 'Check back soon for new products from GrabIt Admin.'
+                    : 'Try a different search or choose another category.'}
+                </Text>
+                {(searchQuery || activeCategoryId) && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setSearchQuery('');
+                      setActiveCategoryId(null);
+                    }}
+                    style={styles.resetButton}>
+                    <Text style={styles.resetButtonText}>Show all products</Text>
+                  </Pressable>
+                )}
               </View>
             )}
 
@@ -584,8 +562,12 @@ export function GrabitStorefront({
                     <View key={product.id}>
                       {index > 0 && <View style={styles.divider} />}
                       <View style={styles.cartItem}>
-                        <View style={[styles.cartItemArt, { backgroundColor: product.artColor }]}>
-                          <Text style={styles.cartItemEmoji}>{product.emoji}</Text>
+                        <View style={styles.cartItemArt}>
+                          <SymbolView
+                            name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
+                            size={23}
+                            tintColor="#D87536"
+                          />
                         </View>
                         <View style={styles.cartItemInfo}>
                           <Text style={styles.cartItemName}>{product.name}</Text>
@@ -664,7 +646,7 @@ export function GrabitStorefront({
                     />
                   </Pressable>
                   <Text style={styles.checkoutNote}>
-                    Your order will be saved on this device for now.
+                    Your order appears in Seller Center immediately.
                   </Text>
                 </View>
               </>
@@ -697,21 +679,42 @@ export function GrabitStorefront({
                     <View style={styles.orderHeader}>
                       <View>
                         <Text style={styles.orderId}>Order {order.id}</Text>
-                        <Text style={styles.orderDate}>{order.date}</Text>
+                        <Text style={styles.orderDate}>
+                          {new Date(order.createdAt).toLocaleString('en-PH', {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          })}
+                        </Text>
                       </View>
-                      <View style={styles.orderStatus}>
+                      <View
+                        style={[
+                          styles.orderStatus,
+                          order.status === 'Delivered'
+                            ? styles.deliveredOrderStatus
+                            : styles.pendingOrderStatus,
+                        ]}>
                         <View style={styles.orderStatusDot} />
-                        <Text style={styles.orderStatusText}>Placed</Text>
+                        <Text
+                          style={[
+                            styles.orderStatusText,
+                            order.status === 'Delivered'
+                              ? styles.deliveredOrderStatusText
+                              : styles.pendingOrderStatusText,
+                          ]}>
+                          {order.status}
+                        </Text>
                       </View>
                     </View>
                     <View style={styles.divider} />
-                    {order.items.map(({ product, quantity }) => (
-                      <View key={product.id} style={styles.orderItemRow}>
+                    {order.items.map((item) => (
+                      <View key={`${order.id}-${item.productId}`} style={styles.orderItemRow}>
                         <Text numberOfLines={1} style={styles.orderItemName}>
-                          {quantity} × {product.name}
+                          {item.quantity} × {item.productName}
                         </Text>
                         <Text style={styles.orderItemPrice}>
-                          {formatPrice(product.price * quantity)}
+                          {formatPrice(item.unitPrice * item.quantity)}
                         </Text>
                       </View>
                     ))}
@@ -720,7 +723,9 @@ export function GrabitStorefront({
                       <Text style={styles.orderPayment}>{order.paymentMethod}</Text>
                       <Text style={styles.orderTotal}>{formatPrice(order.total)}</Text>
                     </View>
-                    <Text style={styles.orderLocalNote}>Saved locally on this device</Text>
+                    <Text style={styles.orderLocalNote}>
+                      Order status updates appear here in real time.
+                    </Text>
                   </View>
                 ))}
               </View>
@@ -743,8 +748,8 @@ export function GrabitStorefront({
                 />
               </View>
               <View style={styles.profileCopy}>
-                <Text style={styles.profileName}>GrabIt customer</Text>
-                <Text style={styles.profileDescription}>Your account is ready for good finds.</Text>
+                <Text style={styles.profileName}>{user?.name ?? 'GrabIt customer'}</Text>
+                <Text style={styles.profileDescription}>{user?.email ?? 'Customer account'}</Text>
               </View>
               <SymbolView
                 name={{ ios: 'checkmark.seal.fill', android: 'verified', web: 'verified' }}
@@ -1067,6 +1072,19 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingRight: 20,
   },
+  categoryEmptyNotice: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    borderRadius: 13,
+    backgroundColor: '#FFF0E6',
+  },
+  categoryEmptyText: {
+    color: '#8A5A3D',
+    fontSize: 11,
+  },
   categoryPill: {
     minHeight: 35,
     alignItems: 'center',
@@ -1125,6 +1143,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    backgroundColor: '#F6EAE0',
   },
   artOrb: {
     position: 'absolute',
@@ -1132,10 +1151,6 @@ const styles = StyleSheet.create({
     height: 88,
     borderRadius: 44,
     backgroundColor: 'rgba(255,255,255,0.42)',
-  },
-  productEmoji: {
-    fontSize: 53,
-    textAlign: 'center',
   },
   productBadge: {
     position: 'absolute',
@@ -1215,6 +1230,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 10,
     backgroundColor: '#FF6B00',
+  },
+  disabledAddButton: {
+    backgroundColor: '#C9BEB4',
   },
   addButtonText: {
     color: '#FFFFFF',
@@ -1319,9 +1337,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 14,
-  },
-  cartItemEmoji: {
-    fontSize: 27,
+    backgroundColor: '#F6EAE0',
   },
   cartItemInfo: {
     flex: 1,
@@ -1518,11 +1534,23 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     backgroundColor: '#EAF3E9',
   },
+  deliveredOrderStatus: {
+    backgroundColor: '#EAF3E9',
+  },
+  pendingOrderStatus: {
+    backgroundColor: '#FFF1E6',
+  },
   orderStatusDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
     backgroundColor: '#4E9B5E',
+  },
+  deliveredOrderStatusText: {
+    color: '#4C8557',
+  },
+  pendingOrderStatusText: {
+    color: '#B65C20',
   },
   orderStatusText: {
     color: '#4C8557',

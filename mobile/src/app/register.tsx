@@ -54,7 +54,7 @@ function getValidationMessage(
 }
 
 export default function RegisterScreen() {
-  const { isAuthenticated, signUp } = useAuth();
+  const { isAuthenticated, user, signUp } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -86,7 +86,7 @@ export default function RegisterScreen() {
   if (isAuthenticated) {
     return (
       <View style={styles.screenRoot}>
-        <Redirect href="/deliveries" />
+        <Redirect href={user?.role === 'admin' ? '/admin' : '/deliveries'} />
       </View>
     );
   }

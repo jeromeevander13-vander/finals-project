@@ -2,10 +2,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { PropsWithChildren } from 'react';
 
 import { apiFetch, fetchCurrentUser, login, register } from '@/api/client';
+import type { ApiUser } from '@/api/client';
 import { getAuthToken, removeAuthToken } from '@/api/storage';
+
+export type AuthUser = Omit<ApiUser, 'role'> & {
+  role: 'admin' | 'client';
+};
 
 type AuthContextValue = {
   isAuthenticated: boolean;
+  user: AuthUser | null;
   isLoading: boolean;
   restoreError: string | null;
   restoreSession: () => Promise<void>;
@@ -21,12 +27,20 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function normalizeUser(user: ApiUser): AuthUser {
+  return {
+    ...user,
+    role: user.role?.toLowerCase() === 'admin' ? 'admin' : 'client',
+  };
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'An unexpected authentication error occurred.';
 }
 
 export function AuthProvider({ children }: PropsWithChildren) {
   const [token, setToken] = useState<string | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [restoreError, setRestoreError] = useState<string | null>(null);
 
@@ -39,11 +53,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
       if (!savedToken) {
         setToken(null);
+        setUser(null);
         return;
       }
 
       try {
-        await fetchCurrentUser();
+        const response = await fetchCurrentUser();
+        setUser(normalizeUser(response.user));
         setToken(savedToken);
       } catch (error) {
         if (!(error instanceof Error) || error.message !== 'Unauthorized') {
@@ -52,9 +68,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
         await removeAuthToken();
         setToken(null);
+        setUser(null);
       }
     } catch (error) {
       setToken(null);
+      setUser(null);
       setRestoreError(errorMessage(error));
     } finally {
       setIsLoading(false);
@@ -66,7 +84,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [restoreSession]);
 
   const signIn = useCallback(async (email: string, password: string) => {
-    await login(email, password);
+    const response = await login(email, password);
     const savedToken = await getAuthToken();
 
     if (!savedToken) {
@@ -74,11 +92,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
 
     setToken(savedToken);
+    setUser(normalizeUser(response.user));
   }, []);
 
   const signUp = useCallback(
     async (name: string, email: string, password: string, passwordConfirmation: string) => {
-      await register(name, email, password, passwordConfirmation);
+      const response = await register(name, email, password, passwordConfirmation);
       const savedToken = await getAuthToken();
 
       if (!savedToken) {
@@ -86,6 +105,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       }
 
       setToken(savedToken);
+      setUser(normalizeUser(response.user));
     },
     [],
   );
@@ -99,11 +119,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     await removeAuthToken();
     setToken(null);
+    setUser(null);
   }, []);
 
   const value = useMemo(
     () => ({
       isAuthenticated: Boolean(token),
+      user,
       isLoading,
       restoreError,
       restoreSession,
@@ -111,7 +133,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       signUp,
       signOut,
     }),
-    [isLoading, restoreError, restoreSession, signIn, signUp, signOut, token],
+    [isLoading, restoreError, restoreSession, signIn, signUp, signOut, token, user],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

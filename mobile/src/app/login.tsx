@@ -29,7 +29,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 export default function LoginScreen() {
-  const { isAuthenticated, signIn } = useAuth();
+  const { isAuthenticated, user, signIn } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -52,7 +52,7 @@ export default function LoginScreen() {
   if (isAuthenticated) {
     return (
       <View style={styles.screenRoot}>
-        <Redirect href="/deliveries" />
+        <Redirect href={user?.role === 'admin' ? '/admin' : '/deliveries'} />
       </View>
     );
   }

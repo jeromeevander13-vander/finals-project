@@ -7,7 +7,7 @@ import { GrabitStorefront } from '@/components/grabit-storefront';
 import { useAuth } from '@/hooks/use-auth';
 
 export default function DeliveriesScreen() {
-  const { isAuthenticated, signOut } = useAuth();
+  const { isAuthenticated, user, signOut } = useAuth();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
@@ -30,6 +30,14 @@ export default function DeliveriesScreen() {
     return (
       <View style={styles.screenRoot}>
         <Redirect href="/login" />
+      </View>
+    );
+  }
+
+  if (user?.role === 'admin') {
+    return (
+      <View style={styles.screenRoot}>
+        <Redirect href="/admin" />
       </View>
     );
   }
