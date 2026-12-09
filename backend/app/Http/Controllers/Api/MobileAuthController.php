@@ -7,7 +7,6 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 
 class MobileAuthController extends Controller
@@ -32,15 +31,8 @@ class MobileAuthController extends Controller
             'name' => $credentials['name'],
             'email' => $credentials['email'],
             'password' => $credentials['password'],
+            'role' => 'client',
         ]);
-
-        if (Schema::hasColumn('users', 'role')) {
-            $user->setAttribute('role', 'rider');
-        }
-
-        if (Schema::hasColumn('users', 'user_type')) {
-            $user->setAttribute('user_type', 'rider');
-        }
 
         $user->save();
         $token = $user->createToken('mobile-app')->plainTextToken;

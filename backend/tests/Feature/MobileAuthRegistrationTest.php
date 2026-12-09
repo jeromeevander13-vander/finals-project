@@ -10,7 +10,7 @@ class MobileAuthRegistrationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_rider_can_register_and_receive_a_sanctum_token(): void
+    public function test_client_can_register_and_receive_a_sanctum_token(): void
     {
         $response = $this->postJson('/api/mobile/register', [
             'name' => 'Rider One',
@@ -27,7 +27,8 @@ class MobileAuthRegistrationTest extends TestCase
             ])
             ->assertJsonPath('message', 'Registration successful')
             ->assertJsonPath('user.name', 'Rider One')
-            ->assertJsonPath('user.email', 'rider@example.com');
+            ->assertJsonPath('user.email', 'rider@example.com')
+            ->assertJsonPath('user.role', 'client');
 
         $user = User::where('email', 'rider@example.com')->firstOrFail();
 

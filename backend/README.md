@@ -21,6 +21,19 @@ Laravel is a web application framework with expressive, elegant syntax. We belie
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
+## GrabIt local database
+
+The backend is configured for MySQL or MariaDB at `127.0.0.1:3306`. Create the `grabit_db`
+database, configure `.env` from `.env.example`, then run:
+
+```bash
+php artisan migrate:fresh --seed
+```
+
+`migrate:fresh` drops every table in the configured database. Use it only with disposable local
+data. The seeded `admin@grabit.com` and `client@grabit.com` accounts use `password` for local
+development; change these credentials before deploying.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
