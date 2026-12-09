@@ -11,11 +11,22 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
   }
 
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const baseUrl = getApiBaseUrl();
 
-  return fetch(`${getApiBaseUrl()}${normalizedPath}`, {
-    ...options,
-    headers,
-  });
+  try {
+    return await fetch(`${baseUrl}${normalizedPath}`, {
+      ...options,
+      headers,
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error(
+        "Unable to reach the API. Start the Laravel server and verify EXPO_PUBLIC_API_URL is reachable. Expo Go needs your computer's LAN IP.",
+      );
+    }
+
+    throw error;
+  }
 }
 
 export async function login(email: string, password: string) {

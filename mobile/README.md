@@ -4,13 +4,23 @@ This is an [Expo](https://expo.dev) project created with [`create-expo-app`](htt
 
 ## Get started
 
-1. Install dependencies
+1. Start the Laravel API from the `backend` directory in a separate terminal:
+
+   ```bash
+   php artisan serve --host=0.0.0.0 --port=8000
+   ```
+
+2. Set `EXPO_PUBLIC_API_URL` in `mobile/.env` to `http://<computer-LAN-IP>:8000/api`.
+   Expo Go must use your computer's LAN IP, and your phone and computer must be on the same Wi-Fi.
+   Restart Expo after changing `.env`.
+
+3. Install dependencies
 
    ```bash
    npm install
    ```
 
-2. Start the app
+4. Start the app
 
    ```bash
    npx expo start
