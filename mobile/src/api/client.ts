@@ -10,10 +10,43 @@ export type ApiUser = {
 
 type AuthResponse = {
   message?: string;
+  code?: string;
   token?: string;
   user?: ApiUser;
   errors?: Record<string, string[]>;
 };
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function readApiResponse<T>(response: Response): Promise<T> {
+  const body = await response.text();
+
+  if (!body.trim()) {
+    throw new Error(
+      `The API returned an empty response (HTTP ${response.status}). Check that Laravel is running and review its server output.`,
+    );
+  }
+
+  try {
+    return JSON.parse(body) as T;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) {
+      throw error;
+    }
+
+    throw new Error(
+      `The API returned a non-JSON response (HTTP ${response.status}). Check the API URL and Laravel server output.`,
+    );
+  }
+}
 
 export async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
   const headers = new Headers(options.headers);
@@ -55,10 +88,10 @@ export async function login(
     },
     body: JSON.stringify({ email, password }),
   });
-  const data = (await response.json()) as AuthResponse;
+  const data = await readApiResponse<AuthResponse>(response);
 
   if (!response.ok) {
-    throw new Error(data.message || 'Login failed');
+    throw new ApiError(data.message || 'Login failed', data.code);
   }
 
   if (!data.token || !data.user) {
@@ -74,7 +107,7 @@ export async function register(
   email: string,
   password: string,
   passwordConfirmation: string,
-): Promise<{ token: string; user: ApiUser }> {
+): Promise<void> {
   const response = await apiFetch('/mobile/register', {
     method: 'POST',
     headers: {
@@ -87,25 +120,34 @@ export async function register(
       password_confirmation: passwordConfirmation,
     }),
   });
-  const data = (await response.json()) as AuthResponse;
+  const data = await readApiResponse<AuthResponse>(response);
 
   if (!response.ok) {
     const validationMessage = data.errors ? Object.values(data.errors).flat()[0] : undefined;
     throw new Error(validationMessage || data.message || 'Registration failed');
   }
+}
 
-  if (!data.token || !data.user) {
-    throw new Error('Registration succeeded, but the server did not return a user and token.');
+export async function resendVerificationEmail(email: string): Promise<void> {
+  const response = await apiFetch('/mobile/email/verification-notification', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ email }),
+  });
+  const data = await readApiResponse<AuthResponse>(response);
+
+  if (!response.ok) {
+    const validationMessage = data.errors ? Object.values(data.errors).flat()[0] : undefined;
+    throw new Error(validationMessage || data.message || 'Unable to resend the verification email.');
   }
-
-  await saveAuthToken(data.token);
-  return { token: data.token, user: data.user };
 }
 
 export async function fetchCurrentUser(): Promise<{ user: ApiUser }> {
   const response = await apiFetch('/mobile/me');
 
-  if (response.status === 401) {
+  if (response.status === 401 || response.status === 403) {
     throw new Error('Unauthorized');
   }
 
@@ -113,7 +155,7 @@ export async function fetchCurrentUser(): Promise<{ user: ApiUser }> {
     throw new Error(`Unable to validate the session (${response.status}).`);
   }
 
-  const data = (await response.json()) as { user?: ApiUser };
+  const data = await readApiResponse<{ user?: ApiUser }>(response);
 
   if (!data.user) {
     throw new Error('The server did not return the signed-in user.');

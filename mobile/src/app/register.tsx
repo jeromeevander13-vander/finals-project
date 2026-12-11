@@ -1,4 +1,4 @@
-import { Link, Redirect } from 'expo-router';
+import { Link, Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -75,6 +75,7 @@ export default function RegisterScreen() {
 
     try {
       await signUp(name.trim(), email.trim(), password, passwordConfirmation);
+      router.replace({ pathname: '/verify-email', params: { email: email.trim() } });
     } catch (error) {
       setFormError(getErrorMessage(error));
     } finally {

@@ -34,6 +34,13 @@ php artisan migrate:fresh --seed
 data. The seeded `admin@grabit.com` and `client@grabit.com` accounts use `password` for local
 development; change these credentials before deploying.
 
+## Email verification
+
+API registrations send a signed verification link and do not issue an authentication token until
+the address is verified. Configure the `MAIL_*` settings in `.env`, and set `APP_URL` to a backend
+URL reachable from the device opening the email link. For local testing on a physical phone, use
+the computer's LAN IP instead of `localhost`. Verification links expire after 60 minutes.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.

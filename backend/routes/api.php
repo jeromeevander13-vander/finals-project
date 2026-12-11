@@ -11,20 +11,26 @@ Route::get('/ping', function () {
     ]);
 });
 
-Route::post('/register', [AuthController::class, 'register']);
+Route::get('/email/verify/{id}/{hash}', [MobileAuthController::class, 'verifyEmail'])
+    ->middleware(['signed', 'throttle:6,1'])
+    ->name('verification.verify');
+
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:6,1');
 Route::post('/login', [AuthController::class, 'login']);
 
 Route::prefix('mobile')->group(function () {
-    Route::post('/register', [MobileAuthController::class, 'register']);
+    Route::post('/register', [MobileAuthController::class, 'register'])->middleware('throttle:6,1');
     Route::post('/login', [MobileAuthController::class, 'login']);
+    Route::post('/email/verification-notification', [MobileAuthController::class, 'resendVerificationEmail'])
+        ->middleware('throttle:6,1');
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/logout', [MobileAuthController::class, 'logout']);
-        Route::get('/me', [MobileAuthController::class, 'me']);
+        Route::middleware('verified')->get('/me', [MobileAuthController::class, 'me']);
     });
 });
 
 Route::middleware('auth:sanctum')->group(function () {
-    Route::get('/user', [AuthController::class, 'user']);
+    Route::middleware('verified')->get('/user', [AuthController::class, 'user']);
     Route::post('/logout', [AuthController::class, 'logout']);
 });

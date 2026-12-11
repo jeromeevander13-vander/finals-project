@@ -97,15 +97,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const signUp = useCallback(
     async (name: string, email: string, password: string, passwordConfirmation: string) => {
-      const response = await register(name, email, password, passwordConfirmation);
-      const savedToken = await getAuthToken();
-
-      if (!savedToken) {
-        throw new Error('Registration succeeded, but the authentication token was not saved.');
-      }
-
-      setToken(savedToken);
-      setUser(normalizeUser(response.user));
+      await register(name, email, password, passwordConfirmation);
     },
     [],
   );

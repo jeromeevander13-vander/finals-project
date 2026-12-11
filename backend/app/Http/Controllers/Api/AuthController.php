@@ -25,13 +25,11 @@ class AuthController extends Controller
             'password' => Hash::make($validated['password']),
         ]);
 
-        $token = $user->createToken('mobile-app')->plainTextToken;
+        $user->sendEmailVerificationNotification();
 
         return response()->json([
-            'message' => 'Registration successful',
-            'token' => $token,
-            'user' => $user,
-        ], 201);
+            'message' => 'Registration successful. Check your email to verify your account.',
+        ], 202);
     }
 
     public function login(Request $request): JsonResponse
@@ -47,6 +45,13 @@ class AuthController extends Controller
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials are incorrect.'],
             ]);
+        }
+
+        if (! $user->hasVerifiedEmail()) {
+            return response()->json([
+                'message' => 'Verify your email address before signing in.',
+                'code' => 'email_not_verified',
+            ], 403);
         }
 
         $token = $user->createToken('mobile-app')->plainTextToken;

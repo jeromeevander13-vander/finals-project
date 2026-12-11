@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
+import { ApiError } from '@/api/client';
 import { AuthAtmosphere } from '@/components/auth-atmosphere';
 import { AuthOrb } from '@/components/auth-orb';
 import { PrimaryButton } from '@/components/primary-button';
@@ -35,15 +36,20 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
 
   async function handleSubmit() {
     setIsSubmitting(true);
     setServerError(null);
+    setVerificationEmail(null);
 
     try {
       await signIn(email.trim(), password, rememberMe);
     } catch (error) {
       setServerError(getErrorMessage(error));
+      if (error instanceof ApiError && error.code === 'email_not_verified') {
+        setVerificationEmail(email.trim());
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -87,7 +93,10 @@ export default function LoginScreen() {
                       autoCapitalize="none"
                       autoComplete="email"
                       keyboardType="email-address"
-                      onChangeText={setEmail}
+                      onChangeText={(value) => {
+                        setEmail(value);
+                        setVerificationEmail(null);
+                      }}
                       placeholder="example@gmail.com"
                       placeholderTextColor={AuthColors.textSecondary}
                       returnKeyType="next"
@@ -149,6 +158,13 @@ export default function LoginScreen() {
                     <View accessibilityRole="alert" style={styles.errorAlert}>
                       <Text style={styles.errorText}>{serverError}</Text>
                     </View>
+                  )}
+                  {verificationEmail && (
+                    <Link
+                      href={{ pathname: '/verify-email', params: { email: verificationEmail } }}
+                      style={styles.verificationLink}>
+                      Resend verification email
+                    </Link>
                   )}
 
                   <PrimaryButton
@@ -280,6 +296,13 @@ const styles = StyleSheet.create({
     color: '#FFAAAA',
     fontSize: 14,
     lineHeight: 20,
+  },
+  verificationLink: {
+    alignSelf: 'flex-start',
+    color: AuthColors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+    textDecorationLine: 'none',
   },
   submitButton: {
     minHeight: 46,
