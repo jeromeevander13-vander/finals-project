@@ -15,7 +15,6 @@ import { StatusBar } from 'expo-status-bar';
 
 import { AuthAtmosphere } from '@/components/auth-atmosphere';
 import { AuthOrb } from '@/components/auth-orb';
-import { AuthSocialOption } from '@/components/auth-social-option';
 import { PrimaryButton } from '@/components/primary-button';
 import {
   AuthColors,
@@ -32,6 +31,7 @@ export default function LoginScreen() {
   const { isAuthenticated, user, signIn } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -41,7 +41,7 @@ export default function LoginScreen() {
     setServerError(null);
 
     try {
-      await signIn(email.trim(), password);
+      await signIn(email.trim(), password, rememberMe);
     } catch (error) {
       setServerError(getErrorMessage(error));
     } finally {
@@ -129,10 +129,17 @@ export default function LoginScreen() {
                   </View>
 
                   <View style={styles.optionsRow}>
-                    <View style={styles.rememberOption}>
-                      <View style={styles.checkbox} />
+                    <Pressable
+                      accessibilityLabel="Remember me"
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: rememberMe }}
+                      onPress={() => setRememberMe((checked) => !checked)}
+                      style={styles.rememberOption}>
+                      <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
+                        {rememberMe && <Text style={styles.checkboxMark}>✓</Text>}
+                      </View>
                       <Text style={styles.rememberLabel}>Remember me</Text>
-                    </View>
+                    </Pressable>
                     <Link href="/forgot-password" style={styles.forgotLink}>
                       Forgot Password?
                     </Link>
@@ -153,8 +160,6 @@ export default function LoginScreen() {
                     labelStyle={styles.submitLabel}
                   />
                 </View>
-
-                <AuthSocialOption />
 
                 <View style={styles.accountPrompt}>
                   <Text style={styles.accountPromptText}>Don&apos;t have an account?</Text>
@@ -298,11 +303,23 @@ const styles = StyleSheet.create({
     gap: SpacingTokens.xs,
   },
   checkbox: {
-    width: 15,
-    height: 15,
+    width: 18,
+    height: 18,
     borderWidth: 1,
     borderColor: AuthColors.textSecondary,
     borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxChecked: {
+    borderColor: AuthColors.primary,
+    backgroundColor: AuthColors.primary,
+  },
+  checkboxMark: {
+    color: AuthColors.background,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '700',
   },
   rememberLabel: {
     color: AuthColors.textSecondary,

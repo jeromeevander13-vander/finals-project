@@ -15,7 +15,7 @@ type AuthContextValue = {
   isLoading: boolean;
   restoreError: string | null;
   restoreSession: () => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
   signUp: (
     name: string,
     email: string,
@@ -83,8 +83,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
     void restoreSession();
   }, [restoreSession]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const response = await login(email, password);
+  const signIn = useCallback(async (email: string, password: string, rememberMe = false) => {
+    const response = await login(email, password, rememberMe);
     const savedToken = await getAuthToken();
 
     if (!savedToken) {

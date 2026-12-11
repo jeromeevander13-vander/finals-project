@@ -43,7 +43,11 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
   }
 }
 
-export async function login(email: string, password: string): Promise<{ token: string; user: ApiUser }> {
+export async function login(
+  email: string,
+  password: string,
+  rememberMe = true,
+): Promise<{ token: string; user: ApiUser }> {
   const response = await apiFetch('/mobile/login', {
     method: 'POST',
     headers: {
@@ -61,7 +65,7 @@ export async function login(email: string, password: string): Promise<{ token: s
     throw new Error('Login succeeded, but the server did not return a user and token.');
   }
 
-  await saveAuthToken(data.token);
+  await saveAuthToken(data.token, rememberMe);
   return { token: data.token, user: data.user };
 }
 

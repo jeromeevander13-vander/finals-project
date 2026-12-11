@@ -15,7 +15,6 @@ import { StatusBar } from 'expo-status-bar';
 
 import { AuthAtmosphere } from '@/components/auth-atmosphere';
 import { AuthOrb } from '@/components/auth-orb';
-import { AuthSocialOption } from '@/components/auth-social-option';
 import { PrimaryButton } from '@/components/primary-button';
 import {
   AuthColors,
@@ -238,8 +237,6 @@ export default function RegisterScreen() {
                     labelStyle={styles.submitLabel}
                   />
                 </View>
-
-                <AuthSocialOption />
 
                 <View style={styles.accountPrompt}>
                   <Text style={styles.accountPromptText}>Already have an account?</Text>
