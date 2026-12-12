@@ -13,7 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthAtmosphere } from '@/components/auth-atmosphere';
-import { AuthOrb } from '@/components/auth-orb';
+import { GrabItLogo } from '@/components/grabit-logo';
 import { AuthColors, BorderRadius, SpacingTokens } from '@/constants/theme';
 
 export default function ForgotPasswordScreen() {
@@ -33,7 +33,7 @@ export default function ForgotPasswordScreen() {
             keyboardShouldPersistTaps="handled">
             <View style={styles.content}>
               <View style={styles.heading}>
-                <AuthOrb />
+                <GrabItLogo />
                 <Text style={styles.title}>Forgot Password?</Text>
                 <Text style={styles.description}>
                   Enter your email and we&apos;ll send a 5-digit verification code instantly.

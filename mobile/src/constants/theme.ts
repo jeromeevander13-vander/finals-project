@@ -29,7 +29,7 @@ export const Colors = {
 } as const;
 
 export const AuthColors = {
-  background: '#080A06',
+  background: '#10110C',
   card: '#0D100A',
   primary: '#DFFF4F',
   text: '#F3F4EC',

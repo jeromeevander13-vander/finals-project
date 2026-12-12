@@ -12,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthAtmosphere } from '@/components/auth-atmosphere';
-import { AuthOrb } from '@/components/auth-orb';
+import { GrabItLogo } from '@/components/grabit-logo';
 import { PrimaryButton } from '@/components/primary-button';
 import { AuthColors, SpacingTokens } from '@/constants/theme';
 import { resendVerificationEmail } from '@/api/client';
@@ -59,11 +59,11 @@ export default function VerifyEmailScreen() {
           <ScrollView contentContainerStyle={styles.scrollContent}>
             <View style={styles.content}>
               <View style={styles.heading}>
-                <AuthOrb />
+                <GrabItLogo />
                 <Text style={styles.title}>Verify your email</Text>
                 <Text style={styles.description}>
                   We sent a verification link to {email || 'your email address'}. Open it to
-                  activate your GrabIt account, then return here to sign in.
+                  activate your GrabIt account. Your client dashboard will open automatically.
                 </Text>
               </View>
 

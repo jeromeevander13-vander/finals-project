@@ -15,7 +15,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { ApiError } from '@/api/client';
 import { AuthAtmosphere } from '@/components/auth-atmosphere';
-import { AuthOrb } from '@/components/auth-orb';
+import { GrabItLogo } from '@/components/grabit-logo';
 import { PrimaryButton } from '@/components/primary-button';
 import {
   AuthColors,
@@ -78,7 +78,7 @@ export default function LoginScreen() {
             <View style={styles.content}>
               <View style={styles.card}>
                 <View style={styles.cardHeading}>
-                  <AuthOrb />
+                  <GrabItLogo />
                   <Text style={styles.cardTitle}>Welcome Back!</Text>
                   <Text style={styles.cardDescription}>
                     Sign in to access smart, personalized delivery services.

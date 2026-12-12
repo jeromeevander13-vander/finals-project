@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { GrabItLogo } from '@/components/grabit-logo';
 import { AuthColors, SpacingTokens } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 
@@ -51,6 +52,7 @@ export default function EmailVerifiedScreen() {
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.content}>
+        <GrabItLogo size={172} />
         {displayedError ? (
           <>
             <Text style={styles.title}>Email verified</Text>

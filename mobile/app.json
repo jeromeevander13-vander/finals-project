@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "mobile",
+    "name": "GrabIt",
     "slug": "expo-template-default",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -36,9 +36,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#10110C",
+          "image": "./assets/images/grabit-logo.png",
+          "imageWidth": 240
         }
       ]
     ],

@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
 import { AuthAtmosphere } from '@/components/auth-atmosphere';
-import { AuthOrb } from '@/components/auth-orb';
+import { GrabItLogo } from '@/components/grabit-logo';
 import { PrimaryButton } from '@/components/primary-button';
 import {
   AuthColors,
@@ -106,7 +106,7 @@ export default function RegisterScreen() {
             <View style={styles.content}>
               <View style={styles.card}>
                 <View style={styles.cardHeading}>
-                  <AuthOrb />
+                  <GrabItLogo />
                   <Text style={styles.cardTitle}>Create Your Account?</Text>
                   <Text style={styles.cardDescription}>
                     Create your account to get started with GrabIt.
