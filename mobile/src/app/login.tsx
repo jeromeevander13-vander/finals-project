@@ -79,7 +79,7 @@ export default function LoginScreen() {
               <View style={styles.card}>
                 <View style={styles.cardHeading}>
                   <GrabItLogo />
-                  <Text style={styles.cardTitle}>Welcome Back!</Text>
+                  <Text style={styles.cardTitle}>Get Started</Text>
                   <Text style={styles.cardDescription}>
                     Sign in to access smart, personalized delivery services.
                   </Text>

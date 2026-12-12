@@ -6,8 +6,14 @@ import { AuthAtmosphere } from '@/components/auth-atmosphere';
 import { GrabItLogo } from '@/components/grabit-logo';
 import { AuthColors, SpacingTokens } from '@/constants/theme';
 
-export function LaunchScreen() {
+type LaunchScreenProps = {
+  onDismiss: () => void;
+  shouldDismiss: boolean;
+};
+
+export function LaunchScreen({ onDismiss, shouldDismiss }: LaunchScreenProps) {
   const [pulse] = useState(() => new Animated.Value(0));
+  const [screenOpacity] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
     const animation = Animated.loop(
@@ -30,6 +36,26 @@ export function LaunchScreen() {
     return () => animation.stop();
   }, [pulse]);
 
+  useEffect(() => {
+    if (!shouldDismiss) {
+      return;
+    }
+
+    const animation = Animated.timing(screenOpacity, {
+      toValue: 0,
+      duration: 420,
+      useNativeDriver: Platform.OS !== 'web',
+    });
+
+    animation.start(({ finished }) => {
+      if (finished) {
+        onDismiss();
+      }
+    });
+
+    return () => animation.stop();
+  }, [onDismiss, screenOpacity, shouldDismiss]);
+
   const glowOpacity = pulse.interpolate({
     inputRange: [0, 1],
     outputRange: [0.35, 0.8],
@@ -40,7 +66,7 @@ export function LaunchScreen() {
   });
 
   return (
-    <View style={styles.screen}>
+    <Animated.View style={[styles.screen, { opacity: screenOpacity }]}>
       <AuthAtmosphere />
       <StatusBar style="light" />
       <View style={styles.content}>
@@ -60,17 +86,22 @@ export function LaunchScreen() {
         <Text style={styles.caption}>GETTING GRABIT READY</Text>
         <ActivityIndicator color={AuthColors.primary} size="small" />
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
-    flex: 1,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
     backgroundColor: '#10110C',
+    zIndex: 10,
   },
   content: {
     alignItems: 'center',

@@ -106,7 +106,7 @@ const styles = StyleSheet.create({
   },
   heading: {
     alignItems: 'center',
-    gap: SpacingTokens.md,
+    gap: SpacingTokens.sm,
   },
   title: {
     color: AuthColors.text,
