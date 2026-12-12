@@ -21,6 +21,8 @@ Route::post('/login', [AuthController::class, 'login']);
 Route::prefix('mobile')->group(function () {
     Route::post('/register', [MobileAuthController::class, 'register'])->middleware('throttle:6,1');
     Route::post('/login', [MobileAuthController::class, 'login']);
+    Route::post('/email/verification-login', [MobileAuthController::class, 'exchangeVerificationTicket'])
+        ->middleware('throttle:6,1');
     Route::post('/email/verification-notification', [MobileAuthController::class, 'resendVerificationEmail'])
         ->middleware('throttle:6,1');
 

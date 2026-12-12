@@ -3,10 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Auth\Notifications\VerifyEmail;
+use App\Notifications\VerifyEmailNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class MobileAuthRegistrationTest extends TestCase
@@ -38,31 +37,55 @@ class MobileAuthRegistrationTest extends TestCase
             'tokenable_id' => $user->id,
             'name' => 'mobile-app',
         ]);
-        Notification::assertSentTo($user, VerifyEmail::class);
+        Notification::assertSentTo($user, VerifyEmailNotification::class);
     }
 
-    public function test_signed_verification_link_verifies_the_account_and_allows_login(): void
+    public function test_verification_email_uses_grabit_branding_and_a_plain_text_fallback(): void
+    {
+        $user = User::factory()->unverified()->create([
+            'name' => 'Rider One',
+        ]);
+        $mail = (new VerifyEmailNotification)->toMail($user);
+
+        $this->assertSame('Verify your GrabIt email address', $mail->subject);
+        $this->assertSame('emails.verify-email', $mail->view['html']);
+        $this->assertSame('emails.verify-email-text', $mail->view['text']);
+        $this->assertSame('GrabIt', config('mail.from.name'));
+        $this->assertStringContainsString('GrabIt', view($mail->view['html'], $mail->viewData)->render());
+        $this->assertStringContainsString('Rider One', view($mail->view['html'], $mail->viewData)->render());
+        $this->assertStringContainsString('Verify email address', view($mail->view['html'], $mail->viewData)->render());
+        $this->assertStringContainsString('Rider One', view($mail->view['text'], $mail->viewData)->render());
+        $this->assertStringContainsString($mail->viewData['url'], view($mail->view['text'], $mail->viewData)->render());
+    }
+
+    public function test_signed_verification_link_opens_a_client_session_with_a_single_use_ticket(): void
     {
         $user = User::factory()->unverified()->create([
             'email' => 'rider@example.com',
-            'password' => 'password123',
         ]);
-        $url = URL::temporarySignedRoute(
-            'verification.verify',
-            now()->addHour(),
-            [
-                'id' => $user->id,
-                'hash' => sha1($user->getEmailForVerification()),
-            ],
-        );
+        $mail = (new VerifyEmailNotification)->toMail($user);
+        $url = $mail->viewData['url'];
 
-        $this->get($url)->assertOk()->assertSee('Email verified');
+        $verification = $this->get($url)
+            ->assertOk()
+            ->assertSee('Email verified')
+            ->assertSee('mobile:///email-verified?ticket=');
         $this->assertTrue($user->fresh()->hasVerifiedEmail());
+        $ticket = $verification->viewData('ticket');
+        $this->assertIsString($ticket);
 
-        $this->postJson('/api/mobile/login', [
-            'email' => 'rider@example.com',
-            'password' => 'password123',
+        $response = $this->postJson('/api/mobile/email/verification-login', [
+            'ticket' => $ticket,
         ])->assertOk()->assertJsonStructure(['token', 'user']);
+
+        $this->withToken($response->json('token'))
+            ->getJson('/api/mobile/me')
+            ->assertOk()
+            ->assertJsonPath('user.id', $user->id);
+
+        $this->postJson('/api/mobile/email/verification-login', [
+            'ticket' => $ticket,
+        ])->assertGone();
     }
 
     public function test_unverified_users_cannot_sign_in(): void
@@ -93,7 +116,7 @@ class MobileAuthRegistrationTest extends TestCase
             ->assertJsonMissingPath('token');
 
         $user = User::where('email', 'rider@example.com')->firstOrFail();
-        Notification::assertSentTo($user, VerifyEmail::class);
+        Notification::assertSentTo($user, VerifyEmailNotification::class);
 
         $this->postJson('/api/login', [
             'email' => 'rider@example.com',
@@ -123,7 +146,7 @@ class MobileAuthRegistrationTest extends TestCase
             'email' => 'rider@example.com',
         ])->assertAccepted();
 
-        Notification::assertSentTo($user, VerifyEmail::class);
+        Notification::assertSentTo($user, VerifyEmailNotification::class);
     }
 
     public function test_registration_rejects_duplicate_emails(): void

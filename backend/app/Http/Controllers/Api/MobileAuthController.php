@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\View\View;
@@ -106,7 +107,54 @@ class MobileAuthController extends Controller
         ], 202);
     }
 
-    public function verifyEmail(int $id, string $hash): View
+    public function exchangeVerificationTicket(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ticket' => ['required', 'string', 'size:64'],
+        ]);
+        $ticketHash = hash('sha256', $validated['ticket']);
+
+        $userId = DB::transaction(function () use ($ticketHash): ?int {
+            $ticket = DB::table('email_verification_tickets')
+                ->where('token_hash', $ticketHash)
+                ->where('expires_at', '>', now())
+                ->first();
+
+            if (! $ticket) {
+                return null;
+            }
+
+            $deleted = DB::table('email_verification_tickets')
+                ->where('id', $ticket->id)
+                ->where('expires_at', '>', now())
+                ->delete();
+
+            return $deleted === 1 ? (int) $ticket->user_id : null;
+        });
+
+        if (! $userId) {
+            return response()->json([
+                'message' => 'This verification link has expired or was already used. Please sign in.',
+            ], 410);
+        }
+
+        $user = User::findOrFail($userId);
+
+        if (! $user->hasVerifiedEmail()) {
+            return response()->json([
+                'message' => 'Verify your email address before signing in.',
+                'code' => 'email_not_verified',
+            ], 403);
+        }
+
+        return response()->json([
+            'message' => 'Email verified and signed in successfully.',
+            'token' => $user->createToken('mobile-app')->plainTextToken,
+            'user' => $user,
+        ]);
+    }
+
+    public function verifyEmail(int $id, string $hash, Request $request): View
     {
         $user = User::findOrFail($id);
 
@@ -118,7 +166,19 @@ class MobileAuthController extends Controller
             $user->markEmailAsVerified();
         }
 
-        return view('auth.email-verified');
+        $ticket = $request->query('ticket');
+        if (
+            ! is_string($ticket)
+            || ! DB::table('email_verification_tickets')
+                ->where('user_id', $user->id)
+                ->where('token_hash', hash('sha256', $ticket))
+                ->where('expires_at', '>', now())
+                ->exists()
+        ) {
+            $ticket = null;
+        }
+
+        return view('auth.email-verified', compact('ticket'));
     }
 
     public function logout(Request $request): JsonResponse

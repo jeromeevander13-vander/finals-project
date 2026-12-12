@@ -144,6 +144,30 @@ export async function resendVerificationEmail(email: string): Promise<void> {
   }
 }
 
+export async function exchangeVerificationTicket(
+  ticket: string,
+): Promise<{ token: string; user: ApiUser }> {
+  const response = await apiFetch('/mobile/email/verification-login', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ ticket }),
+  });
+  const data = await readApiResponse<AuthResponse>(response);
+
+  if (!response.ok) {
+    throw new ApiError(data.message || 'Unable to sign in after verification.', data.code);
+  }
+
+  if (!data.token || !data.user) {
+    throw new Error('Verification succeeded, but the server did not return a user and token.');
+  }
+
+  await saveAuthToken(data.token);
+  return { token: data.token, user: data.user };
+}
+
 export async function fetchCurrentUser(): Promise<{ user: ApiUser }> {
   const response = await apiFetch('/mobile/me');
 

@@ -1,7 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 
-import { apiFetch, fetchCurrentUser, login, register } from '@/api/client';
+import {
+  apiFetch,
+  exchangeVerificationTicket,
+  fetchCurrentUser,
+  login,
+  register,
+} from '@/api/client';
 import type { ApiUser } from '@/api/client';
 import { getAuthToken, removeAuthToken } from '@/api/storage';
 
@@ -16,6 +22,7 @@ type AuthContextValue = {
   restoreError: string | null;
   restoreSession: () => Promise<void>;
   signIn: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
+  completeEmailVerification: (ticket: string) => Promise<void>;
   signUp: (
     name: string,
     email: string,
@@ -95,6 +102,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setUser(normalizeUser(response.user));
   }, []);
 
+  const completeEmailVerification = useCallback(async (ticket: string) => {
+    const response = await exchangeVerificationTicket(ticket);
+    setToken(response.token);
+    setUser(normalizeUser(response.user));
+  }, []);
+
   const signUp = useCallback(
     async (name: string, email: string, password: string, passwordConfirmation: string) => {
       await register(name, email, password, passwordConfirmation);
@@ -122,10 +135,21 @@ export function AuthProvider({ children }: PropsWithChildren) {
       restoreError,
       restoreSession,
       signIn,
+      completeEmailVerification,
       signUp,
       signOut,
     }),
-    [isLoading, restoreError, restoreSession, signIn, signUp, signOut, token, user],
+    [
+      isLoading,
+      restoreError,
+      restoreSession,
+      signIn,
+      completeEmailVerification,
+      signUp,
+      signOut,
+      token,
+      user,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
