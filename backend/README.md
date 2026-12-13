@@ -48,6 +48,28 @@ use `DemoPass123!`; the rider emails are `rider1@grabit.test` through `rider3@gr
 customer emails are `customer01@grabit.test` through `customer08@grabit.test`. Run this seeder only
 in a local or non-production environment.
 
+## Mobile API v1
+
+The versioned JSON API is available under `/api/v1`; existing API and web routes remain available.
+Register with `POST /api/v1/register` (registration still requires email verification), then sign in
+with `POST /api/v1/login`. A successful login returns a Sanctum bearer token and user profile. Send
+it as `Authorization: Bearer <token>` to the authenticated endpoints. `GET /api/v1/me` returns the
+profile and `POST /api/v1/logout` revokes the current token.
+
+Public catalog endpoints are `GET /api/v1/categories`, `GET /api/v1/products`, and
+`GET /api/v1/products/{id}`. Product listing accepts `search`, `category_id`, `page`, and
+`per_page` query parameters; `per_page` is capped at 50. Product responses deliberately omit
+internal cost and low-stock threshold fields.
+
+`POST /api/v1/vouchers/validate` accepts a voucher `code` and an `items` array of
+`{ "product_id": 1, "quantity": 2 }` entries. Authenticated order creation at
+`POST /api/v1/orders` accepts the same `items`, plus optional `voucher_code`, `notes`, required
+`payment_method` (`cash_on_delivery`, `gcash`, or `card`), and required `shipping_address`. Prices,
+discounts, stock, and totals are calculated by the server; the default PHP 49 delivery fee can be
+changed with `GRABIT_DELIVERY_FEE` in the backend `.env`.
+Orders can be listed with `GET /api/v1/orders` and fetched with `GET /api/v1/orders/{id}`; users
+only receive their own orders.
+
 ## Email verification
 
 API registrations send a signed verification link and do not issue an authentication token until

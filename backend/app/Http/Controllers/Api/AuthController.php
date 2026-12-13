@@ -16,13 +16,16 @@ class AuthController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'phone' => ['nullable', 'string', 'max:32'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
         $user = User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],
+            'phone' => $validated['phone'] ?? null,
             'password' => Hash::make($validated['password']),
+            'role' => User::ROLE_CUSTOMER,
         ]);
 
         $user->sendEmailVerificationNotification();
@@ -64,6 +67,11 @@ class AuthController extends Controller
     }
 
     public function user(Request $request): JsonResponse
+    {
+        return $this->me($request);
+    }
+
+    public function me(Request $request): JsonResponse
     {
         return response()->json([
             'user' => $request->user(),

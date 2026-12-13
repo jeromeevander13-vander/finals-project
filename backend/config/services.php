@@ -35,4 +35,8 @@ return [
         ],
     ],
 
+    'grabit' => [
+        'delivery_fee' => env('GRABIT_DELIVERY_FEE', 49),
+    ],
+
 ];
