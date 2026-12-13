@@ -10,6 +10,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -19,12 +20,14 @@ import {
 import {
   adjustAdminProductStock,
   createAdminCategory,
+  createAdminProduct,
   fetchAdminDashboard,
   fetchAdminCategories,
   fetchAdminOrders,
   fetchAdminProducts,
   fetchAdminRiders,
   updateAdminOrder,
+  updateAdminProduct,
 } from '@/api/admin';
 import type {
   AdminCategory,
@@ -33,6 +36,7 @@ import type {
   AdminOrderFilter,
   AdminOrderStatus,
   AdminProduct,
+  AdminProductInput,
   AdminRider,
 } from '@/api/admin';
 import type { AuthUser } from '@/hooks/use-auth';
@@ -481,6 +485,18 @@ function AdminDashboardContent({
   const [categoryImageUrl, setCategoryImageUrl] = useState('');
   const [isCreatingCategory, setIsCreatingCategory] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isProductModalVisible, setIsProductModalVisible] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null);
+  const [isCategoryPickerOpen, setIsCategoryPickerOpen] = useState(false);
+  const [formCategoryId, setFormCategoryId] = useState<number | null>(null);
+  const [formProductName, setFormProductName] = useState('');
+  const [formProductDescription, setFormProductDescription] = useState('');
+  const [formBasePrice, setFormBasePrice] = useState('');
+  const [formCostPrice, setFormCostPrice] = useState('');
+  const [formStockQty, setFormStockQty] = useState('0');
+  const [formLowStockThreshold, setFormLowStockThreshold] = useState('5');
+  const [formImageUrl, setFormImageUrl] = useState('');
+  const [formIsActive, setFormIsActive] = useState(true);
 
   const maxContentWidth = Math.min(viewportWidth, 900);
   const sidePadding = viewportWidth < 480 ? 18 : 24;
@@ -741,6 +757,93 @@ function AdminDashboardContent({
     }
   }
 
+  function openProductEditor(product?: AdminProduct) {
+    setError(null);
+    setSuccessMessage(null);
+    setEditingProduct(product ?? null);
+    setFormCategoryId(product?.category_id ?? categories[0]?.id ?? null);
+    setFormProductName(product?.name ?? '');
+    setFormProductDescription(product?.description ?? '');
+    setFormBasePrice(product ? String(product.price) : '');
+    setFormCostPrice(
+      product?.cost_price === null || product?.cost_price === undefined
+        ? ''
+        : String(product.cost_price),
+    );
+    setFormStockQty(String(product?.stock_qty ?? 0));
+    setFormLowStockThreshold(String(product?.low_stock_threshold ?? 5));
+    setFormImageUrl(product?.image_url ?? '');
+    setFormIsActive(product?.is_active ?? true);
+    setIsCategoryPickerOpen(false);
+    setIsProductModalVisible(true);
+  }
+
+  async function saveProduct() {
+    const name = formProductName.trim();
+    const basePrice = Number(formBasePrice);
+    const costPrice = formCostPrice.trim() ? Number(formCostPrice) : null;
+    const stockQty = Number(formStockQty);
+    const lowStockThreshold = Number(formLowStockThreshold);
+
+    if (!name) {
+      setError('Enter a product name.');
+      return;
+    }
+    if (formCategoryId === null) {
+      setError('Select a category for this product.');
+      return;
+    }
+    if (!formBasePrice.trim() || !Number.isFinite(basePrice) || basePrice < 0.01) {
+      setError('Enter a base price greater than zero.');
+      return;
+    }
+    if (costPrice !== null && (!Number.isFinite(costPrice) || costPrice < 0)) {
+      setError('Enter a valid cost price or leave it blank.');
+      return;
+    }
+    if (!Number.isInteger(stockQty) || stockQty < 0) {
+      setError('Stock quantity must be a whole number of zero or more.');
+      return;
+    }
+    if (!Number.isInteger(lowStockThreshold) || lowStockThreshold < 0) {
+      setError('Low-stock threshold must be a whole number of zero or more.');
+      return;
+    }
+
+    const input: AdminProductInput = {
+      category_id: formCategoryId,
+      name,
+      description: formProductDescription.trim() || null,
+      base_price: basePrice,
+      cost_price: costPrice,
+      stock_qty: stockQty,
+      low_stock_threshold: lowStockThreshold,
+      image_url: formImageUrl.trim() || null,
+      is_active: formIsActive,
+    };
+
+    setIsSaving(true);
+    setError(null);
+    try {
+      const savedProduct = editingProduct
+        ? await updateAdminProduct(editingProduct.id, input)
+        : await createAdminProduct(input);
+      setIsProductModalVisible(false);
+      setEditingProduct(null);
+      setIsCategoryPickerOpen(false);
+      setProductCategoryId(savedProduct.category_id);
+      setSuccessMessage(editingProduct ? 'Product updated.' : 'Product added.');
+      await Promise.all([
+        loadProducts(productSearch, savedProduct.category_id),
+        loadDashboard(),
+      ]);
+    } catch (saveError) {
+      setError(messageFrom(saveError));
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   const connectionLabel = error ? 'SYNC ISSUE' : dashboard ? 'LIVE' : 'CONNECTING';
   const contentWidth = Math.min(maxContentWidth - sidePadding * 2, 852);
 
@@ -835,7 +938,7 @@ function AdminDashboardContent({
             <Text style={styles.errorText}>{themeError}</Text>
           </View>
         )}
-        {error && (
+        {error && !isProductModalVisible && (
           <View accessibilityRole="alert" style={styles.errorBanner}>
             <Text style={styles.errorText}>{error}</Text>
             <Pressable accessibilityRole="button" onPress={() => void refreshAll()}>
@@ -895,9 +998,11 @@ function AdminDashboardContent({
                 setSuccessMessage(null);
                 setIsCategoryModalVisible(true);
               }}
+              onAddProduct={() => openProductEditor()}
               loading={productsLoading}
               onAdjust={openStockAdjustment}
               onCategoryChange={setProductCategoryId}
+              onEdit={openProductEditor}
               onSearch={setProductSearch}
               products={products}
               selectedCategoryId={productCategoryId}
@@ -977,6 +1082,229 @@ function AdminDashboardContent({
               loading={isSaving}
               onPress={() => void saveOrderChanges()}
             />
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        animationType="slide"
+        onRequestClose={() => {
+          setIsProductModalVisible(false);
+          setIsCategoryPickerOpen(false);
+        }}
+        transparent
+        visible={isProductModalVisible}>
+        <View style={styles.modalRoot}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close product form"
+            onPress={() => {
+              setIsProductModalVisible(false);
+              setIsCategoryPickerOpen(false);
+            }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.sheet}>
+            <ScrollView
+              contentContainerStyle={styles.productFormContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}>
+              <View style={styles.sheetHandle} />
+              <View style={styles.sheetHeader}>
+                <View>
+                  <Text style={styles.sheetEyebrow}>PRODUCT CATALOG</Text>
+                  <Text style={styles.sheetTitle}>
+                    {editingProduct ? 'Edit product' : 'Add product'}
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close product form"
+                  onPress={() => {
+                    setIsProductModalVisible(false);
+                    setIsCategoryPickerOpen(false);
+                  }}>
+                  <Icon ios="xmark" android="close" color={palette.muted} size={21} />
+                </Pressable>
+              </View>
+
+              <Text style={styles.formLabel}>Category</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: isCategoryPickerOpen }}
+                onPress={() => setIsCategoryPickerOpen((open) => !open)}
+                style={[
+                  styles.categorySelect,
+                  isCategoryPickerOpen && styles.categorySelectOpen,
+                ]}>
+                <Text style={styles.categorySelectText}>
+                  {categories.find((category) => category.id === formCategoryId)?.name ??
+                    'Select a category'}
+                </Text>
+                <Icon
+                  ios={isCategoryPickerOpen ? 'chevron.up' : 'chevron.down'}
+                  android={isCategoryPickerOpen ? 'arrow_drop_up' : 'arrow_drop_down'}
+                  color={palette.muted}
+                  size={18}
+                />
+              </Pressable>
+              {isCategoryPickerOpen && (
+                <View style={styles.categoryDropdown}>
+                  {categories.length ? (
+                    <ScrollView
+                      nestedScrollEnabled
+                      style={styles.categoryOptionsScroll}
+                      showsVerticalScrollIndicator={false}>
+                      {categories.map((category) => {
+                        const selected = category.id === formCategoryId;
+                        return (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}
+                            key={category.id}
+                            onPress={() => {
+                              setFormCategoryId(category.id);
+                              setIsCategoryPickerOpen(false);
+                            }}
+                            style={[
+                              styles.categoryOption,
+                              selected && styles.categoryOptionSelected,
+                            ]}>
+                            <Text
+                              style={[
+                                styles.categoryOptionText,
+                                selected && styles.categoryOptionTextSelected,
+                              ]}>
+                              {category.name}
+                            </Text>
+                            {selected && (
+                              <Icon
+                                ios="checkmark"
+                                android="check"
+                                color={palette.orange}
+                                size={16}
+                              />
+                            )}
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : (
+                    <Text style={styles.helperText}>
+                      Add a category before creating a product.
+                    </Text>
+                  )}
+                </View>
+              )}
+
+              <Text style={styles.formLabel}>Product name</Text>
+              <TextInput
+                accessibilityLabel="Product name"
+                autoCapitalize="words"
+                onChangeText={setFormProductName}
+                placeholder="e.g. Fresh mangoes"
+                placeholderTextColor={palette.muted}
+                style={styles.textInput}
+                value={formProductName}
+              />
+              <Text style={styles.formLabel}>Description</Text>
+              <TextInput
+                accessibilityLabel="Product description"
+                multiline
+                onChangeText={setFormProductDescription}
+                placeholder="Add product details"
+                placeholderTextColor={palette.muted}
+                style={[styles.textInput, styles.descriptionInput]}
+                value={formProductDescription}
+              />
+              <Text style={styles.formLabel}>Base price (₱)</Text>
+              <TextInput
+                accessibilityLabel="Base price"
+                keyboardType="decimal-pad"
+                onChangeText={setFormBasePrice}
+                placeholder="0.00"
+                placeholderTextColor={palette.muted}
+                style={styles.textInput}
+                value={formBasePrice}
+              />
+              <Text style={styles.formLabel}>Cost price (₱, optional)</Text>
+              <TextInput
+                accessibilityLabel="Cost price"
+                keyboardType="decimal-pad"
+                onChangeText={setFormCostPrice}
+                placeholder="0.00"
+                placeholderTextColor={palette.muted}
+                style={styles.textInput}
+                value={formCostPrice}
+              />
+              <Text style={styles.formLabel}>Stock quantity</Text>
+              <TextInput
+                accessibilityLabel="Stock quantity"
+                keyboardType="number-pad"
+                onChangeText={setFormStockQty}
+                placeholder="0"
+                placeholderTextColor={palette.muted}
+                style={styles.textInput}
+                value={formStockQty}
+              />
+              <Text style={styles.formLabel}>Low-stock threshold</Text>
+              <TextInput
+                accessibilityLabel="Low-stock threshold"
+                keyboardType="number-pad"
+                onChangeText={setFormLowStockThreshold}
+                placeholder="5"
+                placeholderTextColor={palette.muted}
+                style={styles.textInput}
+                value={formLowStockThreshold}
+              />
+              <Text style={styles.formLabel}>Image URL (optional)</Text>
+              <TextInput
+                accessibilityLabel="Product image URL"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                onChangeText={setFormImageUrl}
+                placeholder="https://example.com/product.jpg"
+                placeholderTextColor={palette.muted}
+                style={styles.textInput}
+                value={formImageUrl}
+              />
+              <View style={styles.activeSettingRow}>
+                <View style={styles.activeSettingCopy}>
+                  <Text style={styles.activeSettingTitle}>Active product</Text>
+                  <Text style={styles.activeSettingDescription}>
+                    {formIsActive ? 'Visible in the customer catalog' : 'Hidden from the catalog'}
+                  </Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Product active"
+                  ios_backgroundColor={palette.border}
+                  onValueChange={setFormIsActive}
+                  thumbColor={palette.surface}
+                  trackColor={{ false: palette.border, true: palette.orange }}
+                  value={formIsActive}
+                />
+              </View>
+              {error && (
+                <View accessibilityRole="alert" style={styles.errorBanner}>
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              )}
+              <ActionButton
+                disabled={isSaving || categories.length === 0}
+                label={
+                  categories.length === 0
+                    ? 'Add a category first'
+                    : isSaving
+                      ? 'Saving product…'
+                      : editingProduct
+                        ? 'Save product changes'
+                        : 'Add product'
+                }
+                loading={isSaving}
+                onPress={() => void saveProduct()}
+              />
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1380,8 +1708,10 @@ function ProductsSection({
   categories,
   loading,
   onAddCategory,
+  onAddProduct,
   onAdjust,
   onCategoryChange,
+  onEdit,
   onSearch,
   products,
   selectedCategoryId,
@@ -1390,8 +1720,10 @@ function ProductsSection({
   categories: AdminCategory[];
   loading: boolean;
   onAddCategory: () => void;
+  onAddProduct: () => void;
   onAdjust: (product: AdminProduct) => void;
   onCategoryChange: (categoryId: number | null) => void;
+  onEdit: (product: AdminProduct) => void;
   onSearch: (search: string) => void;
   products: AdminProduct[];
   selectedCategoryId: number | null;
@@ -1409,16 +1741,23 @@ function ProductsSection({
           <Text style={styles.headingTitle}>Products & stock</Text>
           <Text style={styles.headingSubtitle}>Search inventory and make quick adjustments.</Text>
         </View>
-        <View style={styles.productHeadingActions}>
-          {loading && <ActivityIndicator color={palette.orange} size="small" />}
-          <Pressable
-            accessibilityRole="button"
-            onPress={onAddCategory}
-            style={({ pressed }) => [styles.addCategoryButton, pressed && styles.pressed]}>
-            <Icon ios="plus" android="add" color={palette.white} size={15} />
-            <Text style={styles.addCategoryButtonText}>Add Category</Text>
-          </Pressable>
-        </View>
+        {loading && <ActivityIndicator color={palette.orange} size="small" />}
+      </View>
+      <View style={styles.productActionRow}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAddCategory}
+          style={({ pressed }) => [styles.addCategoryButton, pressed && styles.pressed]}>
+          <Icon ios="plus" android="add" color={palette.orange} size={15} />
+          <Text style={styles.addCategoryButtonText}>Add Category</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAddProduct}
+          style={({ pressed }) => [styles.addProductButton, pressed && styles.pressed]}>
+          <Icon ios="plus" android="add" color={palette.white} size={15} />
+          <Text style={styles.addProductButtonText}>Add Product</Text>
+        </Pressable>
       </View>
       <View style={styles.searchBox}>
         <Icon ios="magnifyingglass" android="search" color={palette.muted} size={18} />
@@ -1512,13 +1851,22 @@ function ProductsSection({
                       <Text style={styles.thresholdText}>· Reorder at {product.low_stock_threshold}</Text>
                     </View>
                   </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Adjust stock for ${product.name}`}
-                    onPress={() => onAdjust(product)}
-                    style={({ pressed }) => [styles.adjustButton, pressed && styles.pressed]}>
-                    <Text style={styles.adjustButtonText}>Adjust</Text>
-                  </Pressable>
+                  <View style={styles.productActionButtons}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${product.name}`}
+                      onPress={() => onEdit(product)}
+                      style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}>
+                      <Text style={styles.editButtonText}>Edit</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Adjust stock for ${product.name}`}
+                      onPress={() => onAdjust(product)}
+                      style={({ pressed }) => [styles.adjustButton, pressed && styles.pressed]}>
+                      <Text style={styles.adjustButtonText}>Adjust</Text>
+                    </Pressable>
+                  </View>
                 </View>
               </View>
             );
@@ -1828,9 +2176,10 @@ function createStyles(palette: AdminPalette) {
     justifyContent: 'space-between',
     gap: 12,
   },
-  productHeadingActions: {
+  productActionRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
     gap: 8,
   },
   addCategoryButton: {
@@ -1840,10 +2189,27 @@ function createStyles(palette: AdminPalette) {
     justifyContent: 'center',
     gap: 4,
     paddingHorizontal: 9,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 10,
+    backgroundColor: palette.surface,
+  },
+  addCategoryButtonText: {
+    color: palette.ink,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  addProductButton: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
     borderRadius: 10,
     backgroundColor: palette.orange,
   },
-  addCategoryButtonText: {
+  addProductButtonText: {
     color: palette.white,
     fontSize: 10,
     fontWeight: '800',
@@ -2256,6 +2622,10 @@ function createStyles(palette: AdminPalette) {
     flex: 1,
     minWidth: 0,
   },
+  productActionButtons: {
+    alignItems: 'stretch',
+    gap: 6,
+  },
   productNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2307,6 +2677,21 @@ function createStyles(palette: AdminPalette) {
     color: palette.orange,
     fontSize: 10,
     fontWeight: '800',
+    textAlign: 'center',
+  },
+  editButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 9,
+    backgroundColor: palette.surface,
+  },
+  editButtonText: {
+    color: palette.ink,
+    fontSize: 10,
+    fontWeight: '800',
+    textAlign: 'center',
   },
   modalRoot: {
     flex: 1,
@@ -2324,6 +2709,89 @@ function createStyles(palette: AdminPalette) {
   },
   categoryFormContent: {
     paddingBottom: 8,
+  },
+  productFormContent: {
+    paddingBottom: 8,
+  },
+  categorySelect: {
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 12,
+    backgroundColor: palette.surface,
+  },
+  categorySelectOpen: {
+    borderColor: palette.orange,
+  },
+  categorySelectText: {
+    flex: 1,
+    color: palette.ink,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  categoryDropdown: {
+    marginTop: 6,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 12,
+    backgroundColor: palette.surface,
+    overflow: 'hidden',
+  },
+  categoryOptionsScroll: {
+    maxHeight: 170,
+  },
+  categoryOption: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.border,
+  },
+  categoryOptionSelected: {
+    backgroundColor: palette.softOrange,
+  },
+  categoryOptionText: {
+    color: palette.ink,
+    fontSize: 12,
+  },
+  categoryOptionTextSelected: {
+    color: palette.orange,
+    fontWeight: '700',
+  },
+  descriptionInput: {
+    minHeight: 78,
+    paddingTop: 11,
+    textAlignVertical: 'top',
+  },
+  activeSettingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 13,
+    paddingVertical: 11,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: palette.border,
+  },
+  activeSettingCopy: {
+    flex: 1,
+  },
+  activeSettingTitle: {
+    color: palette.ink,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  activeSettingDescription: {
+    color: palette.muted,
+    fontSize: 10,
+    marginTop: 3,
   },
   sheetHandle: {
     alignSelf: 'center',

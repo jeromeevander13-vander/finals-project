@@ -30,12 +30,26 @@ export type AdminMetrics = {
 export type AdminProduct = {
   id: number;
   name: string;
+  description: string | null;
   category_id: number;
   category_name: string | null;
   image_url: string | null;
   price: string | number;
+  cost_price: string | number | null;
   stock_qty: number;
   low_stock_threshold: number;
+  is_active: boolean;
+};
+
+export type AdminProductInput = {
+  category_id: number;
+  name: string;
+  description: string | null;
+  base_price: number;
+  cost_price: number | null;
+  stock_qty: number;
+  low_stock_threshold: number;
+  image_url: string | null;
   is_active: boolean;
 };
 
@@ -187,6 +201,25 @@ export async function createAdminCategory(input: {
 }): Promise<AdminCategory> {
   const response = await request<DataResponse<AdminCategory>>('/v1/admin/categories', {
     method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return response.data;
+}
+
+export async function createAdminProduct(input: AdminProductInput): Promise<AdminProduct> {
+  const response = await request<DataResponse<AdminProduct>>('/v1/admin/products', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return response.data;
+}
+
+export async function updateAdminProduct(
+  productId: number,
+  input: AdminProductInput,
+): Promise<AdminProduct> {
+  const response = await request<DataResponse<AdminProduct>>(`/v1/admin/products/${productId}`, {
+    method: 'PUT',
     body: JSON.stringify(input),
   });
   return response.data;
