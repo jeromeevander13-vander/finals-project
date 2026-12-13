@@ -61,6 +61,88 @@ class AdminApiTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_admin_can_create_and_edit_products_with_inventory_history(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $category = Category::query()->firstOrFail();
+        $payload = [
+            'category_id' => $category->id,
+            'name' => 'Organic Honey',
+            'description' => 'Local raw honey.',
+            'base_price' => 189.5,
+            'cost_price' => 110,
+            'stock_qty' => 8,
+            'low_stock_threshold' => 3,
+            'image_url' => 'https://example.test/organic-honey.png',
+            'is_active' => true,
+        ];
+
+        $created = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/admin/products', $payload)
+            ->assertCreated()
+            ->assertJsonPath('data.slug', 'organic-honey')
+            ->assertJsonPath('data.price', '189.50')
+            ->assertJsonPath('data.cost_price', '110.00')
+            ->assertJsonPath('data.stock_qty', 8);
+        $productId = $created->json('data.id');
+
+        $this->assertDatabaseHas('products', [
+            'id' => $productId,
+            'stock' => 8,
+            'stock_qty' => 8,
+        ]);
+        $this->assertDatabaseHas('inventory_logs', [
+            'product_id' => $productId,
+            'user_id' => $admin->id,
+            'change_type' => InventoryLog::TYPE_RESTOCK,
+            'quantity_change' => 8,
+            'quantity_before' => 0,
+            'quantity_after' => 8,
+            'reference_type' => 'product_creation',
+            'reference_id' => $productId,
+        ]);
+
+        $secondProduct = $this->postJson('/api/v1/admin/products', array_merge($payload, [
+            'name' => 'Organic-Honey',
+        ]))->assertCreated()
+            ->assertJsonPath('data.slug', 'organic-honey-2');
+        $this->putJson('/api/v1/admin/products/'.$secondProduct->json('data.id'), array_merge($payload, [
+            'name' => 'Organic Honey',
+        ]))->assertOk()
+            ->assertJsonPath('data.slug', 'organic-honey-2');
+
+        $this->putJson('/api/v1/admin/products/'.$productId, array_merge($payload, [
+            'name' => 'Premium Honey',
+            'base_price' => 205,
+            'stock_qty' => 5,
+            'is_active' => false,
+        ]))->assertOk()
+            ->assertJsonPath('data.slug', 'premium-honey')
+            ->assertJsonPath('data.price', '205.00')
+            ->assertJsonPath('data.stock_qty', 5)
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertDatabaseHas('inventory_logs', [
+            'product_id' => $productId,
+            'user_id' => $admin->id,
+            'change_type' => InventoryLog::TYPE_ADJUSTMENT,
+            'quantity_change' => -3,
+            'quantity_before' => 8,
+            'quantity_after' => 5,
+            'reference_type' => 'product_update',
+        ]);
+
+        $this->putJson('/api/v1/admin/products/'.$productId, array_merge($payload, [
+            'base_price' => -1,
+        ]))->assertUnprocessable()
+            ->assertJsonValidationErrors('base_price');
+
+        $this->actingAs(User::factory()->create(), 'sanctum')
+            ->postJson('/api/v1/admin/products', $payload)
+            ->assertForbidden();
+    }
+
     public function test_admin_dashboard_reports_revenue_profit_and_low_stock(): void
     {
         $this->seed(DatabaseSeeder::class);

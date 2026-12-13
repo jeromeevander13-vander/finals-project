@@ -65,6 +65,8 @@ Route::prefix('v1')->group(function () {
             Route::get('/orders', [AdminOrderController::class, 'index']);
             Route::patch('/orders/{id}', [AdminOrderController::class, 'update'])->whereNumber('id');
             Route::get('/products', [AdminInventoryController::class, 'index']);
+            Route::post('/products', [AdminInventoryController::class, 'store']);
+            Route::put('/products/{id}', [AdminInventoryController::class, 'update'])->whereNumber('id');
             Route::patch('/products/{id}/stock', [AdminInventoryController::class, 'adjust'])
                 ->whereNumber('id');
             Route::get('/riders', [AdminRiderController::class, 'index']);

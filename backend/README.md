@@ -77,7 +77,11 @@ delivered order item has a recorded product cost; stock changes are recorded in 
 The admin app can list categories with `GET /api/v1/admin/categories` and create one with
 `POST /api/v1/admin/categories` using a required `name` and optional `image_url`. Category slugs are
 generated uniquely by the server, and `GET /api/v1/admin/products` accepts `category_id` to filter
-inventory.
+inventory. Admins can create products with `POST /api/v1/admin/products` and update them with
+`PUT /api/v1/admin/products/{id}` using `category_id`, `name`, optional `description`, `base_price`,
+optional `cost_price`, `stock_qty`, `low_stock_threshold`, optional `image_url`, and `is_active`.
+Product slugs are generated uniquely by the server, and `base_price` maps to the catalog price.
+Initial stock and stock changes made during edits are recorded in `inventory_logs`.
 
 ## Email verification
 
