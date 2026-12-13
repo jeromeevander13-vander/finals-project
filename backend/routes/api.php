@@ -1,9 +1,15 @@
 <?php
 
+use App\Http\Controllers\Api\AdminCategoryController;
+use App\Http\Controllers\Api\AdminDashboardController;
+use App\Http\Controllers\Api\AdminInventoryController;
+use App\Http\Controllers\Api\AdminOrderController;
+use App\Http\Controllers\Api\AdminRiderController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\MobileAuthController;
 use App\Http\Controllers\Api\OrderController;
+use App\Http\Middleware\EnsureAdmin;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ping', function () {
@@ -49,6 +55,20 @@ Route::prefix('v1')->group(function () {
 
     Route::post('/vouchers/validate', [OrderController::class, 'validateVoucher'])
         ->middleware('throttle:20,1');
+
+    Route::prefix('admin')
+        ->middleware(['auth:sanctum', 'verified', EnsureAdmin::class])
+        ->group(function () {
+            Route::get('/dashboard', AdminDashboardController::class);
+            Route::get('/categories', [AdminCategoryController::class, 'index']);
+            Route::post('/categories', [AdminCategoryController::class, 'store']);
+            Route::get('/orders', [AdminOrderController::class, 'index']);
+            Route::patch('/orders/{id}', [AdminOrderController::class, 'update'])->whereNumber('id');
+            Route::get('/products', [AdminInventoryController::class, 'index']);
+            Route::patch('/products/{id}/stock', [AdminInventoryController::class, 'adjust'])
+                ->whereNumber('id');
+            Route::get('/riders', [AdminRiderController::class, 'index']);
+        });
 
     Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::get('/me', [AuthController::class, 'me']);

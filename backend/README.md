@@ -70,6 +70,15 @@ changed with `GRABIT_DELIVERY_FEE` in the backend `.env`.
 Orders can be listed with `GET /api/v1/orders` and fetched with `GET /api/v1/orders/{id}`; users
 only receive their own orders.
 
+The admin app uses admin-only routes under `/api/v1/admin` for dashboard metrics, order/rider
+management, rider lookup, product inventory search, and stock adjustments. These require a verified
+Sanctum token from a user with the `admin` role. Net profit is reported as unavailable until every
+delivered order item has a recorded product cost; stock changes are recorded in `inventory_logs`.
+The admin app can list categories with `GET /api/v1/admin/categories` and create one with
+`POST /api/v1/admin/categories` using a required `name` and optional `image_url`. Category slugs are
+generated uniquely by the server, and `GET /api/v1/admin/products` accepts `category_id` to filter
+inventory.
+
 ## Email verification
 
 API registrations send a signed verification link and do not issue an authentication token until

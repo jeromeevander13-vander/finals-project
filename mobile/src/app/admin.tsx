@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { GrabitAdminDashboard } from '@/components/grabit-admin-dashboard';
+import { AdminDashboard } from '@/components/admin-dashboard';
 import { useAuth } from '@/hooks/use-auth';
 
 export default function AdminScreen() {
@@ -45,7 +45,7 @@ export default function AdminScreen() {
   return (
     <View style={styles.screenRoot}>
       <SafeAreaView style={styles.safeArea}>
-        <GrabitAdminDashboard
+        <AdminDashboard
           user={user}
           isSigningOut={isSigningOut}
           onSignOut={() => void handleSignOut()}
