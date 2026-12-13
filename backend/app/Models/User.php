@@ -13,6 +13,22 @@ use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable implements MustVerifyEmail
 {
+    public const ROLE_ADMIN = 'admin';
+
+    public const ROLE_STAFF = 'staff';
+
+    public const ROLE_CUSTOMER = 'customer';
+
+    public const ROLE_RIDER = 'rider';
+
+    /** @var list<string> */
+    public const ROLES = [
+        self::ROLE_ADMIN,
+        self::ROLE_STAFF,
+        self::ROLE_CUSTOMER,
+        self::ROLE_RIDER,
+    ];
+
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
 
@@ -24,8 +40,10 @@ class User extends Authenticatable implements MustVerifyEmail
     protected $fillable = [
         'name',
         'email',
+        'phone',
         'password',
         'role',
+        'is_banned',
     ];
 
     /**
@@ -48,6 +66,7 @@ class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_banned' => 'boolean',
         ];
     }
 
@@ -59,5 +78,20 @@ class User extends Authenticatable implements MustVerifyEmail
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class);
+    }
+
+    public function riderOrders(): HasMany
+    {
+        return $this->hasMany(Order::class, 'rider_id');
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
+    public function inventoryLogs(): HasMany
+    {
+        return $this->hasMany(InventoryLog::class);
     }
 }

@@ -32,6 +32,7 @@ class MobileAuthRegistrationTest extends TestCase
 
         $user = User::where('email', 'rider@example.com')->firstOrFail();
 
+        $this->assertSame(User::ROLE_CUSTOMER, $user->role);
         $this->assertNull($user->email_verified_at);
         $this->assertDatabaseMissing('personal_access_tokens', [
             'tokenable_id' => $user->id,

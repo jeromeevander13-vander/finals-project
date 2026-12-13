@@ -13,13 +13,17 @@ class GrabItAccountSeeder extends Seeder
         $password = Hash::make('password');
 
         foreach ([
-            ['name' => 'GrabIt Admin', 'email' => 'admin@grabit.com', 'role' => 'admin'],
-            ['name' => 'GrabIt Client', 'email' => 'client@grabit.com', 'role' => 'client'],
+            ['name' => 'GrabIt Admin', 'email' => 'admin@grabit.com', 'role' => User::ROLE_ADMIN],
+            ['name' => 'GrabIt Client', 'email' => 'client@grabit.com', 'role' => User::ROLE_CUSTOMER],
         ] as $account) {
-            User::updateOrCreate(
+            $user = User::updateOrCreate(
                 ['email' => $account['email']],
-                [...$account, 'password' => $password, 'email_verified_at' => now()],
+                [...$account, 'password' => $password, 'is_banned' => false],
             );
+
+            if (! $user->hasVerifiedEmail()) {
+                $user->markEmailAsVerified();
+            }
         }
     }
 }

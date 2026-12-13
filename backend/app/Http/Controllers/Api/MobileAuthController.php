@@ -33,7 +33,7 @@ class MobileAuthController extends Controller
             'name' => $credentials['name'],
             'email' => $credentials['email'],
             'password' => $credentials['password'],
-            'role' => 'client',
+            'role' => User::ROLE_CUSTOMER,
         ]);
 
         $user->save();

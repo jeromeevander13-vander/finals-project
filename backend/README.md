@@ -24,15 +24,29 @@ Laravel is accessible, powerful, and provides tools required for large, robust a
 ## GrabIt local database
 
 The backend is configured for MySQL or MariaDB at `127.0.0.1:3306`. Create the `grabit_db`
-database, configure `.env` from `.env.example`, then run:
+database, configure `.env` from `.env.example`, then apply migrations:
 
 ```bash
-php artisan migrate:fresh --seed
+php artisan migrate
 ```
 
-`migrate:fresh` drops every table in the configured database. Use it only with disposable local
-data. The seeded `admin@grabit.com` and `client@grabit.com` accounts use `password` for local
-development; change these credentials before deploying.
+Migrations are additive and preserve existing user, product, and order rows. Do not use
+`migrate:fresh` on a database with data; it drops every table.
+
+To prepare the base local catalog and accounts, run `php artisan db:seed`. The
+`admin@grabit.com` and `client@grabit.com` accounts use `password` for local development.
+
+After the catalog exists, you can optionally load demo-only data with:
+
+```bash
+php artisan db:seed --class=GrabitDemoSeeder
+```
+
+This idempotently adds demo vouchers, three riders, eight customers, inventory records, and 90
+orders spread across the previous 30 days, including order items and payment records. Demo accounts
+use `DemoPass123!`; the rider emails are `rider1@grabit.test` through `rider3@grabit.test`, and
+customer emails are `customer01@grabit.test` through `customer08@grabit.test`. Run this seeder only
+in a local or non-production environment.
 
 ## Email verification
 
