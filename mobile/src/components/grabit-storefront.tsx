@@ -1,9 +1,11 @@
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,7 +15,7 @@ import {
 } from 'react-native';
 
 import { ShopTab, ShopTabBar } from '@/components/shop-tab-bar';
-import type { CatalogProduct } from '@/hooks/use-catalog';
+import type { CatalogProduct, VoucherQuote } from '@/hooks/use-catalog';
 import { useCatalog } from '@/hooks/use-catalog';
 import { useAuth } from '@/hooks/use-auth';
 
@@ -35,6 +37,7 @@ function ProductCard({
   isWishlisted,
   onAdd,
   onToggleWishlist,
+  onViewDetails,
 }: {
   product: CatalogProduct;
   categoryName: string;
@@ -43,6 +46,7 @@ function ProductCard({
   isWishlisted: boolean;
   onAdd: () => void;
   onToggleWishlist: () => void;
+  onViewDetails: () => void;
 }) {
   return (
     <View style={[styles.productCard, { width }]}>
@@ -90,16 +94,14 @@ function ProductCard({
       </View>
       <View style={styles.productInfo}>
         <Text style={styles.productCategory}>{categoryName}</Text>
-        <Text numberOfLines={1} style={styles.productName}>
-          {product.name}
-        </Text>
+        <Pressable accessibilityRole="button" onPress={onViewDetails}>
+          <Text numberOfLines={1} style={styles.productName}>{product.name}</Text>
+        </Pressable>
         <Text numberOfLines={1} style={styles.productDetail}>
           {product.subtitle}
         </Text>
-        <Text style={styles.productShippingFee}>
-          {product.shippingFee === 0
-            ? 'Free shipping'
-            : `${formatPrice(product.shippingFee)} shipping / item`}
+        <Text style={product.stock > 0 ? styles.stockAvailable : styles.stockUnavailable}>
+          {product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
         </Text>
         <View style={styles.productBuyRow}>
           <View style={styles.priceGroup}>
@@ -165,20 +167,41 @@ export function GrabitStorefront({
   signOutError,
 }: GrabitStorefrontProps) {
   const { user } = useAuth();
-  const { categories, products, orders, placeOrder: saveOrder } = useCatalog();
+  const {
+    categories,
+    products,
+    orders,
+    cart,
+    isCatalogLoading,
+    isOrdersLoading,
+    catalogError,
+    setCartQuantity,
+    refreshCartProducts,
+    refreshCatalog,
+    refreshOrders,
+    validateVoucher,
+    placeOrder: submitOrder,
+  } = useCatalog();
   const { width: windowWidth } = useWindowDimensions();
   const [activeTab, setActiveTab] = useState<ShopTab>('home');
   const [address, setAddress] = useState('Estaca, Compostela, Cebu');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
-  const [cart, setCart] = useState<Record<string, number>>({});
   const [wishlistedIds, setWishlistedIds] = useState<Set<string>>(() => new Set());
   const [paymentMethod, setPaymentMethod] = useState<'Cash on Delivery' | 'GCash'>(
     'Cash on Delivery',
   );
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [voucherCode, setVoucherCode] = useState('');
+  const [voucherQuote, setVoucherQuote] = useState<VoucherQuote | null>(null);
+  const [voucherError, setVoucherError] = useState<string | null>(null);
+  const [isValidatingVoucher, setIsValidatingVoucher] = useState(false);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState<CatalogProduct | null>(null);
 
-  const cartCount = products.reduce((total, product) => total + (cart[product.id] ?? 0), 0);
+  const cartCount = Object.values(cart).reduce((total, quantity) => total + quantity, 0);
+  const cartProductIds = Object.keys(cart).sort().join(',');
   const cartItems = useMemo(
     () =>
       products.flatMap((product) =>
@@ -187,11 +210,9 @@ export function GrabitStorefront({
     [cart, products],
   );
   const subtotal = cartItems.reduce((total, item) => total + item.product.price * item.quantity, 0);
-  const deliveryFee = cartItems.reduce(
-    (totalFee, item) => totalFee + item.product.shippingFee * item.quantity,
-    0,
-  );
-  const total = subtotal + deliveryFee;
+  const deliveryFee = cartItems.length ? voucherQuote?.deliveryFee ?? 49 : 0;
+  const discountAmount = voucherQuote?.discountAmount ?? 0;
+  const total = voucherQuote?.totalAmount ?? Math.max(0, subtotal + deliveryFee - discountAmount);
   const productCardWidth = Math.floor((Math.min(windowWidth, 940) - 48 - 12) / 2);
 
   const categoryNameById = new Map(categories.map((category) => [category.id, category.name]));
@@ -220,19 +241,63 @@ export function GrabitStorefront({
       return;
     }
 
-    setCart((current) => {
-      const nextQuantity = (current[productId] ?? 0) + delta;
-      const nextCart = { ...current };
-
-      if (nextQuantity > 0) {
-        nextCart[productId] = nextQuantity;
-      } else {
-        delete nextCart[productId];
-      }
-
-      return nextCart;
-    });
+    setCartQuantity(productId, (cart[productId] ?? 0) + delta);
+    setVoucherQuote(null);
     setCheckoutError(null);
+  }
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void refreshCatalog(searchQuery, activeCategoryId);
+    }, searchQuery ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [activeCategoryId, refreshCatalog, searchQuery]);
+
+  useEffect(() => {
+    if (activeTab !== 'orders') {
+      return;
+    }
+
+    void refreshOrders();
+    const timer = setInterval(() => void refreshOrders(), 15000);
+    return () => clearInterval(timer);
+  }, [activeTab, refreshOrders]);
+
+  useEffect(() => {
+    if (activeTab !== 'cart' || !cartProductIds) {
+      return;
+    }
+
+    let active = true;
+    refreshCartProducts(cartProductIds.split(','))
+      .then((notice) => {
+        if (active && notice) {
+          setCheckoutError(notice);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setCheckoutError(
+            error instanceof Error ? error.message : 'Unable to verify cart availability.',
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeTab, cartProductIds, refreshCartProducts]);
+
+  async function handleRefresh() {
+    setIsRefreshing(true);
+    try {
+      await Promise.all([
+        refreshCatalog(searchQuery, activeCategoryId),
+        activeTab === 'orders' ? refreshOrders() : Promise.resolve(),
+      ]);
+    } finally {
+      setIsRefreshing(false);
+    }
   }
 
   function toggleWishlist(productId: string) {
@@ -249,34 +314,61 @@ export function GrabitStorefront({
     });
   }
 
-  function placeOrder() {
-    if (cartItems.length === 0) {
+  async function validatePromoCode() {
+    if (!voucherCode.trim()) {
+      setVoucherError('Enter a promo code.');
       return;
     }
 
+    setIsValidatingVoucher(true);
+    setVoucherError(null);
     try {
-      saveOrder({
-        customerName: user?.name ?? 'GrabIt customer',
-        customerEmail: user?.email ?? '',
-        shippingAddress: address.trim(),
-        items: cartItems.map(({ product, quantity }) => ({
-          productId: product.id,
-          productName: product.name,
-          categoryName: categoryNameById.get(product.categoryId) ?? 'Uncategorized',
+      const quote = await validateVoucher(
+        voucherCode.trim(),
+        cartItems.map(({ product, quantity }) => ({
+          product_id: Number(product.id),
           quantity,
-          unitPrice: product.price,
-          unitShippingFee: product.shippingFee,
         })),
-        subtotal,
-        deliveryFee,
-        total,
-        paymentMethod,
+      );
+      setVoucherQuote(quote);
+    } catch (error) {
+      setVoucherQuote(null);
+      setVoucherError(error instanceof Error ? error.message : 'Unable to validate this code.');
+    } finally {
+      setIsValidatingVoucher(false);
+    }
+  }
+
+  async function placeOrder() {
+    if (cartItems.length === 0 || isSubmittingOrder) {
+      return;
+    }
+    if (!address.trim()) {
+      setCheckoutError('Enter a delivery address before checking out.');
+      return;
+    }
+
+    setIsSubmittingOrder(true);
+    try {
+      await submitOrder({
+        items: cartItems.map(({ product, quantity }) => ({
+          product_id: Number(product.id),
+          quantity,
+        })),
+        ...(voucherQuote ? { voucher_code: voucherQuote.code } : {}),
+        payment_method: paymentMethod === 'Cash on Delivery' ? 'cash_on_delivery' : 'gcash',
+        shipping_address: address.trim(),
       });
-      setCart({});
+      cartItems.forEach(({ product }) => setCartQuantity(product.id, 0));
+      setVoucherQuote(null);
+      setVoucherCode('');
+      setVoucherError(null);
       setCheckoutError(null);
       setActiveTab('orders');
     } catch (error) {
       setCheckoutError(error instanceof Error ? error.message : 'Unable to place this order.');
+    } finally {
+      setIsSubmittingOrder(false);
     }
   }
 
@@ -378,10 +470,25 @@ export function GrabitStorefront({
           </Pressable>
         </View>
       )}
+      {catalogError && (
+        <View accessibilityRole="alert" style={styles.errorAlert}>
+          <Text style={styles.errorText}>{catalogError}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void handleRefresh()}>
+            <Text style={styles.retryText}>Retry</Text>
+          </Pressable>
+        </View>
+      )}
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            onRefresh={() => void handleRefresh()}
+            refreshing={isRefreshing || isCatalogLoading || (activeTab === 'orders' && isOrdersLoading)}
+            tintColor="#FF6B00"
+          />
+        }
         showsVerticalScrollIndicator={false}>
         {activeTab === 'home' && (
           <>
@@ -509,7 +616,12 @@ export function GrabitStorefront({
               </View>
             </View>
 
-            {visibleProducts.length > 0 ? (
+            {isCatalogLoading && products.length === 0 ? (
+              <View style={styles.ordersLoading}>
+                <ActivityIndicator color="#FF6B00" />
+                <Text style={styles.emptyCaption}>Loading products…</Text>
+              </View>
+            ) : visibleProducts.length > 0 ? (
               <View style={styles.productGrid}>
                 {visibleProducts.map((product) => (
                   <ProductCard
@@ -521,6 +633,7 @@ export function GrabitStorefront({
                     isWishlisted={wishlistedIds.has(product.id)}
                     onAdd={() => updateQuantity(product.id, 1)}
                     onToggleWishlist={() => toggleWishlist(product.id)}
+                    onViewDetails={() => setSelectedProduct(product)}
                   />
                 ))}
               </View>
@@ -610,11 +723,6 @@ export function GrabitStorefront({
                         <View style={styles.cartItemInfo}>
                           <Text style={styles.cartItemName}>{product.name}</Text>
                           <Text style={styles.cartItemDetail}>{formatPrice(product.price)} each</Text>
-                          <Text style={styles.cartItemShipping}>
-                            {product.shippingFee === 0
-                              ? 'Free shipping'
-                              : `${formatPrice(product.shippingFee)} shipping each`}
-                          </Text>
                           <Text style={styles.cartItemTotal}>
                             {formatPrice(product.price * quantity)}
                           </Text>
@@ -661,6 +769,60 @@ export function GrabitStorefront({
                 </View>
 
                 <View style={styles.surfaceCard}>
+                  <Text style={styles.cardTitle}>Promo code</Text>
+                  <View style={styles.voucherRow}>
+                    <TextInput
+                      accessibilityLabel="Promo code"
+                      autoCapitalize="characters"
+                      autoCorrect={false}
+                      editable={!voucherQuote}
+                      onChangeText={(value) => {
+                        setVoucherCode(value);
+                        setVoucherQuote(null);
+                        setVoucherError(null);
+                      }}
+                      placeholder="Enter code"
+                      placeholderTextColor="#A39A92"
+                      style={styles.voucherInput}
+                      value={voucherCode}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={isValidatingVoucher || cartItems.length === 0}
+                      onPress={() => {
+                        if (voucherQuote) {
+                          setVoucherQuote(null);
+                        } else {
+                          void validatePromoCode();
+                        }
+                      }}
+                      style={({ pressed }) => [
+                        styles.voucherButton,
+                        (isValidatingVoucher || cartItems.length === 0) && styles.disabledButton,
+                        pressed && styles.pressed,
+                      ]}>
+                      {isValidatingVoucher ? (
+                        <ActivityIndicator size="small" color="#FF6B00" />
+                      ) : (
+                        <Text style={styles.voucherButtonText}>
+                          {voucherQuote ? 'Remove' : 'Apply'}
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+                  {voucherError && (
+                    <Text accessibilityRole="alert" style={styles.voucherError}>
+                      {voucherError}
+                    </Text>
+                  )}
+                  {voucherQuote && (
+                    <Text style={styles.voucherSuccess}>
+                      {voucherQuote.name} applied · Save {formatPrice(voucherQuote.discountAmount)}
+                    </Text>
+                  )}
+                </View>
+
+                <View style={styles.surfaceCard}>
                   <Text style={styles.cardTitle}>Order summary</Text>
                   <View style={styles.summaryRow}>
                     <Text style={styles.summaryLabel}>Subtotal</Text>
@@ -668,10 +830,14 @@ export function GrabitStorefront({
                   </View>
                   <View style={styles.summaryRow}>
                     <Text style={styles.summaryLabel}>Delivery fee</Text>
-                    <Text style={deliveryFee === 0 ? styles.freeDelivery : styles.summaryValue}>
-                      {deliveryFee === 0 ? 'FREE' : formatPrice(deliveryFee)}
-                    </Text>
+                    <Text style={styles.summaryValue}>{formatPrice(deliveryFee)}</Text>
                   </View>
+                  {discountAmount > 0 && (
+                    <View style={styles.summaryRow}>
+                      <Text style={styles.summaryLabel}>Promo discount</Text>
+                      <Text style={styles.freeDelivery}>−{formatPrice(discountAmount)}</Text>
+                    </View>
+                  )}
                   <View style={[styles.divider, styles.summaryDivider]} />
                   <View style={styles.summaryRow}>
                     <Text style={styles.totalLabel}>Total</Text>
@@ -679,17 +845,24 @@ export function GrabitStorefront({
                   </View>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={placeOrder}
+                    disabled={isSubmittingOrder}
+                    onPress={() => void placeOrder()}
                     style={({ pressed }) => [styles.checkoutButton, pressed && styles.pressed]}>
-                    <Text style={styles.checkoutButtonText}>Place Order</Text>
-                    <SymbolView
-                      name={{ ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_right' }}
-                      size={16}
-                      tintColor="#FFFFFF"
-                    />
+                    {isSubmittingOrder ? (
+                      <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <Text style={styles.checkoutButtonText}>Place Order</Text>
+                        <SymbolView
+                          name={{ ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_right' }}
+                          size={16}
+                          tintColor="#FFFFFF"
+                        />
+                      </>
+                    )}
                   </Pressable>
                   <Text style={styles.checkoutNote}>
-                    Delivery fees are calculated from each item&apos;s shipping fee.
+                    Delivery fee and order totals are confirmed securely by GrabIt.
                   </Text>
                 </View>
               </>
@@ -703,7 +876,12 @@ export function GrabitStorefront({
               <Text style={styles.pageTitle}>Your orders</Text>
               <Text style={styles.pageSubtitle}>All your local finds, in one place.</Text>
             </View>
-            {orders.length === 0 ? (
+            {orders.length === 0 && isOrdersLoading ? (
+              <View style={styles.ordersLoading}>
+                <ActivityIndicator color="#FF6B00" />
+                <Text style={styles.emptyCaption}>Loading your orders…</Text>
+              </View>
+            ) : orders.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyEmoji}>📦</Text>
                 <Text style={styles.emptyTitle}>No orders yet</Text>
@@ -736,15 +914,28 @@ export function GrabitStorefront({
                           styles.orderStatus,
                           order.status === 'Delivered'
                             ? styles.deliveredOrderStatus
-                            : styles.pendingOrderStatus,
+                            : order.status === 'Cancelled'
+                              ? styles.cancelledOrderStatus
+                              : styles.pendingOrderStatus,
                         ]}>
-                        <View style={styles.orderStatusDot} />
+                        <View
+                          style={[
+                            styles.orderStatusDot,
+                            order.status === 'Cancelled'
+                              ? styles.cancelledOrderStatusDot
+                              : order.status !== 'Delivered'
+                                ? styles.pendingOrderStatusDot
+                                : null,
+                          ]}
+                        />
                         <Text
                           style={[
                             styles.orderStatusText,
                             order.status === 'Delivered'
                               ? styles.deliveredOrderStatusText
-                              : styles.pendingOrderStatusText,
+                              : order.status === 'Cancelled'
+                                ? styles.cancelledOrderStatusText
+                                : styles.pendingOrderStatusText,
                           ]}>
                           {order.status}
                         </Text>
@@ -770,18 +961,20 @@ export function GrabitStorefront({
                     ))}
                     <View style={styles.summaryRow}>
                       <Text style={styles.summaryLabel}>Delivery fee</Text>
-                      <Text style={order.deliveryFee === 0 ? styles.freeDelivery : styles.summaryValue}>
-                        {order.deliveryFee === 0 ? 'FREE' : formatPrice(order.deliveryFee)}
-                      </Text>
+                      <Text style={styles.summaryValue}>{formatPrice(order.deliveryFee)}</Text>
                     </View>
                     <View style={[styles.divider, styles.summaryDivider]} />
                     <View style={styles.orderFooter}>
                       <Text style={styles.orderPayment}>{order.paymentMethod}</Text>
                       <Text style={styles.orderTotal}>{formatPrice(order.total)}</Text>
                     </View>
-                    <Text style={styles.orderLocalNote}>
-                      Order status updates appear here in real time.
-                    </Text>
+                    {!!order.discountAmount && (
+                      <View style={styles.summaryRow}>
+                        <Text style={styles.summaryLabel}>Discount</Text>
+                        <Text style={styles.freeDelivery}>−{formatPrice(order.discountAmount)}</Text>
+                      </View>
+                    )}
+                    <Text style={styles.orderLocalNote}>Status refreshes automatically.</Text>
                   </View>
                 ))}
               </View>
@@ -866,6 +1059,97 @@ export function GrabitStorefront({
           </View>
         )}
       </ScrollView>
+
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setSelectedProduct(null)}
+        transparent
+        visible={selectedProduct !== null}>
+        <View style={styles.productDetailModalRoot}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close product details"
+            onPress={() => setSelectedProduct(null)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.productDetailSheet}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close product details"
+              onPress={() => setSelectedProduct(null)}
+              style={styles.productDetailClose}>
+              <SymbolView
+                name={{ ios: 'xmark', android: 'close', web: 'close' }}
+                size={18}
+                tintColor="#574D45"
+              />
+            </Pressable>
+            {selectedProduct?.imageUri ? (
+              <Image
+                accessibilityLabel={`${selectedProduct.name} product image`}
+                contentFit="cover"
+                source={{ uri: selectedProduct.imageUri }}
+                style={styles.productDetailImage}
+              />
+            ) : (
+              <View style={styles.productDetailImageFallback}>
+                <SymbolView
+                  name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
+                  size={44}
+                  tintColor="#D87536"
+                />
+              </View>
+            )}
+            <Text style={styles.productDetailCategory}>
+              {selectedProduct
+                ? categoryNameById.get(selectedProduct.categoryId) ?? 'Uncategorized'
+                : ''}
+            </Text>
+            <Text style={styles.productDetailTitle}>{selectedProduct?.name}</Text>
+            <Text style={styles.productDetailDescription}>
+              {selectedProduct?.subtitle || 'A quality pick from your local GrabIt store.'}
+            </Text>
+            <View style={styles.productDetailBottom}>
+              <View>
+                <Text style={styles.productDetailPrice}>
+                  {selectedProduct ? formatPrice(selectedProduct.price) : ''}
+                </Text>
+                <Text
+                  style={
+                    selectedProduct?.stock
+                      ? styles.stockAvailable
+                      : styles.stockUnavailable
+                  }>
+                  {selectedProduct?.stock ? `${selectedProduct.stock} in stock` : 'Out of stock'}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                disabled={
+                  !selectedProduct ||
+                  selectedProduct.stock === 0 ||
+                  (cart[selectedProduct.id] ?? 0) >= selectedProduct.stock
+                }
+                onPress={() => {
+                  if (selectedProduct) {
+                    updateQuantity(selectedProduct.id, 1);
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.productDetailAddButton,
+                  (!selectedProduct ||
+                    selectedProduct.stock === 0 ||
+                    (selectedProduct !== null &&
+                      (cart[selectedProduct.id] ?? 0) >= selectedProduct.stock)) &&
+                    styles.disabledButton,
+                  pressed && styles.pressed,
+                ]}>
+                <Text style={styles.productDetailAddButtonText}>Add to cart</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <ShopTabBar activeTab={activeTab} cartCount={cartCount} onChangeTab={setActiveTab} />
     </View>
@@ -1266,6 +1550,16 @@ const styles = StyleSheet.create({
     color: '#92877D',
     fontSize: 9,
   },
+  stockAvailable: {
+    color: '#3E8A52',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  stockUnavailable: {
+    color: '#B8462E',
+    fontSize: 9,
+    fontWeight: '700',
+  },
   productShippingFee: {
     color: '#8A5A3D',
     fontSize: 8,
@@ -1396,6 +1690,47 @@ const styles = StyleSheet.create({
     borderColor: '#F0E9E2',
     borderRadius: 18,
     backgroundColor: '#FFFFFF',
+  },
+  voucherRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  voucherInput: {
+    flex: 1,
+    minHeight: 42,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#ECE4DC',
+    borderRadius: 12,
+    color: '#332A23',
+    fontSize: 12,
+  },
+  voucherButton: {
+    minWidth: 76,
+    minHeight: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: '#FFF0E6',
+  },
+  voucherButtonText: {
+    color: '#D85A0A',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  voucherError: {
+    marginTop: 7,
+    color: '#B8462E',
+    fontSize: 10,
+  },
+  voucherSuccess: {
+    marginTop: 7,
+    color: '#3E8A52',
+    fontSize: 10,
+    fontWeight: '700',
   },
   cartItem: {
     flexDirection: 'row',
@@ -1626,11 +1961,29 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#4E9B5E',
   },
+  pendingOrderStatusDot: {
+    backgroundColor: '#D87536',
+  },
+  cancelledOrderStatusDot: {
+    backgroundColor: '#B84235',
+  },
+  cancelledOrderStatus: {
+    backgroundColor: '#FCEBE8',
+  },
+  cancelledOrderStatusText: {
+    color: '#B84235',
+  },
   deliveredOrderStatusText: {
     color: '#4C8557',
   },
   pendingOrderStatusText: {
     color: '#B65C20',
+  },
+  ordersLoading: {
+    minHeight: 180,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
   },
   orderStatusText: {
     color: '#4C8557',
@@ -1776,5 +2129,88 @@ const styles = StyleSheet.create({
   },
   disabledButton: {
     opacity: 0.6,
+  },
+  productDetailModalRoot: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(25, 22, 18, 0.42)',
+  },
+  productDetailSheet: {
+    maxHeight: '85%',
+    padding: 20,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    backgroundColor: '#FFFFFF',
+  },
+  productDetailClose: {
+    position: 'absolute',
+    zIndex: 1,
+    top: 28,
+    right: 28,
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+  },
+  productDetailImage: {
+    width: '100%',
+    height: 230,
+    borderRadius: 17,
+    backgroundColor: '#F6EAE0',
+  },
+  productDetailImageFallback: {
+    width: '100%',
+    height: 180,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 17,
+    backgroundColor: '#F6EAE0',
+  },
+  productDetailCategory: {
+    marginTop: 18,
+    color: '#AA7958',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.45,
+    textTransform: 'uppercase',
+  },
+  productDetailTitle: {
+    marginTop: 5,
+    color: '#302820',
+    fontSize: 21,
+    fontWeight: '900',
+  },
+  productDetailDescription: {
+    marginTop: 8,
+    color: '#776B61',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  productDetailBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 20,
+  },
+  productDetailPrice: {
+    color: '#302820',
+    fontSize: 19,
+    fontWeight: '900',
+  },
+  productDetailAddButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    borderRadius: 13,
+    backgroundColor: '#FF6B00',
+  },
+  productDetailAddButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

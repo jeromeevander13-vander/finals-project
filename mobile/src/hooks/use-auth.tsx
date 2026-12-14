@@ -2,17 +2,18 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { PropsWithChildren } from 'react';
 
 import {
-  apiFetch,
   exchangeVerificationTicket,
   fetchCurrentUser,
   login,
+  logout,
   register,
 } from '@/api/client';
+import { setUnauthorizedHandler } from '@/api/http';
 import type { ApiUser } from '@/api/client';
 import { getAuthToken, removeAuthToken } from '@/api/storage';
 
 export type AuthUser = Omit<ApiUser, 'role'> & {
-  role: 'admin' | 'client';
+  role: 'admin' | 'rider' | 'customer' | 'staff';
 };
 
 type AuthContextValue = {
@@ -22,7 +23,7 @@ type AuthContextValue = {
   restoreError: string | null;
   restoreSession: () => Promise<void>;
   signIn: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
-  completeEmailVerification: (ticket: string) => Promise<void>;
+  completeEmailVerification: (ticket: string) => Promise<AuthUser>;
   signUp: (
     name: string,
     email: string,
@@ -35,9 +36,13 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 function normalizeUser(user: ApiUser): AuthUser {
+  const role = user.role?.toLowerCase();
   return {
     ...user,
-    role: user.role?.toLowerCase() === 'admin' ? 'admin' : 'client',
+    role:
+      role === 'admin' || role === 'rider' || role === 'staff'
+        ? role
+        : 'customer',
   };
 }
 
@@ -50,6 +55,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setToken(null);
+      setUser(null);
+    });
+
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   const restoreSession = useCallback(async () => {
     setIsLoading(true);
@@ -87,7 +101,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
-    void restoreSession();
+    void Promise.resolve().then(restoreSession);
   }, [restoreSession]);
 
   const signIn = useCallback(async (email: string, password: string, rememberMe = false) => {
@@ -104,8 +118,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const completeEmailVerification = useCallback(async (ticket: string) => {
     const response = await exchangeVerificationTicket(ticket);
+    const verifiedUser = normalizeUser(response.user);
     setToken(response.token);
-    setUser(normalizeUser(response.user));
+    setUser(verifiedUser);
+    return verifiedUser;
   }, []);
 
   const signUp = useCallback(
@@ -116,15 +132,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
   );
 
   const signOut = useCallback(async () => {
-    const response = await apiFetch('/mobile/logout', { method: 'POST' });
-
-    if (response.status !== 401 && !response.ok) {
-      throw new Error(`Unable to sign out (${response.status}).`);
+    try {
+      await logout();
+    } finally {
+      setToken(null);
+      setUser(null);
     }
-
-    await removeAuthToken();
-    setToken(null);
-    setUser(null);
   }, []);
 
   const value = useMemo(

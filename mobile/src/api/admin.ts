@@ -1,4 +1,4 @@
-import { apiFetch } from './client';
+import { apiClient, apiErrorMessage } from './http';
 
 export type AdminOrderStatus =
   | 'pending'
@@ -117,49 +117,17 @@ type PagedResponse<T> = {
   };
 };
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers = new Headers(options.headers);
-  headers.set('Accept', 'application/json');
-
-  if (options.body) {
-    headers.set('Content-Type', 'application/json');
+async function request<T>(path: string, options: { method?: string; body?: string } = {}): Promise<T> {
+  try {
+    const response = await apiClient.request<T>({
+      url: path,
+      method: options.method ?? 'GET',
+      data: options.body,
+    });
+    return response.data;
+  } catch (error) {
+    throw new Error(apiErrorMessage(error, 'Admin request failed.'));
   }
-
-  const response = await apiFetch(path, { ...options, headers });
-  const body = await response.text();
-  let payload: unknown;
-
-  if (body.trim()) {
-    try {
-      payload = JSON.parse(body);
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) {
-        throw error;
-      }
-
-      throw new Error(`The admin API returned a non-JSON response (HTTP ${response.status}).`);
-    }
-  }
-
-  if (!response.ok) {
-    const errorPayload =
-      payload && typeof payload === 'object'
-        ? (payload as { message?: string; errors?: Record<string, string[]> })
-        : undefined;
-    const validationMessage = errorPayload?.errors
-      ? Object.values(errorPayload.errors).flat()[0]
-      : undefined;
-
-    throw new Error(
-      validationMessage || errorPayload?.message || `Admin request failed (${response.status}).`,
-    );
-  }
-
-  if (payload === undefined) {
-    throw new Error(`The admin API returned an empty response (HTTP ${response.status}).`);
-  }
-
-  return payload as T;
 }
 
 export async function fetchAdminDashboard(): Promise<AdminDashboardData> {

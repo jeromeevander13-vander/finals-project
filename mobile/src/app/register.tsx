@@ -86,7 +86,15 @@ export default function RegisterScreen() {
   if (isAuthenticated) {
     return (
       <View style={styles.screenRoot}>
-        <Redirect href={user?.role === 'admin' ? '/admin' : '/deliveries'} />
+        <Redirect
+          href={
+            user?.role === 'admin'
+              ? '/admin'
+              : user?.role === 'rider'
+                ? '/deliveries'
+                : '/'
+          }
+        />
       </View>
     );
   }

@@ -23,9 +23,15 @@ export default function EmailVerifiedScreen() {
     }
 
     completeEmailVerification(ticket)
-      .then(() => {
+      .then((verifiedUser) => {
         if (isActive) {
-          router.replace('/deliveries');
+          router.replace(
+            verifiedUser.role === 'admin'
+              ? '/admin'
+              : verifiedUser.role === 'rider'
+                ? '/deliveries'
+                : '/',
+          );
         }
       })
       .catch((verificationError: unknown) => {

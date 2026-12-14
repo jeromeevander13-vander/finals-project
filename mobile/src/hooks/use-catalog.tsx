@@ -1,5 +1,9 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isAxiosError } from 'axios';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
+
+import { apiClient, apiErrorMessage } from '@/api/http';
 
 export type CatalogCategory = {
   id: string;
@@ -20,7 +24,7 @@ export type CatalogProduct = {
   shippingFee: number;
 };
 
-export type OrderStatus = 'Pending' | 'Preparing' | 'Out for Delivery' | 'Delivered';
+export type OrderStatus = 'Pending' | 'Packing' | 'Out for Delivery' | 'Delivered' | 'Cancelled';
 
 export type CatalogOrderLine = {
   productId: string;
@@ -39,167 +43,340 @@ export type CatalogOrder = {
   items: CatalogOrderLine[];
   subtotal: number;
   deliveryFee: number;
+  discountAmount: number;
   total: number;
-  paymentMethod: 'Cash on Delivery' | 'GCash';
+  paymentMethod: 'Cash on Delivery' | 'Online';
   status: OrderStatus;
   createdAt: string;
 };
 
-export type CatalogProductInput = Omit<CatalogProduct, 'id'>;
-export type NewCatalogOrder = Omit<CatalogOrder, 'id' | 'status' | 'createdAt'>;
+export type VoucherQuote = {
+  code: string;
+  name: string;
+  subtotal: number;
+  deliveryFee: number;
+  discountAmount: number;
+  totalAmount: number;
+};
+
+type CatalogProductResponse = {
+  id: number;
+  category_id: number;
+  name: string;
+  description: string | null;
+  price: string | number;
+  original_price: string | number | null;
+  stock_qty: number;
+  image_url: string | null;
+  category?: { id: number; name: string; image_url?: string | null } | null;
+};
+
+type OrderResponse = {
+  id: number;
+  order_number: string;
+  order_status: string;
+  payment_method: string;
+  subtotal: string | number;
+  delivery_fee: string | number;
+  discount_amount: string | number;
+  total_amount: string | number;
+  shipping_address: string;
+  created_at: string;
+  items: {
+    id: number;
+    product_id: number | null;
+    product_name: string;
+    quantity: number;
+    unit_price: string | number;
+    line_total: string | number;
+  }[];
+};
+
+type DataResponse<T> = { data: T };
+type Cart = Record<string, number>;
 
 type CatalogContextValue = {
   categories: CatalogCategory[];
   products: CatalogProduct[];
   orders: CatalogOrder[];
-  addCategory: (name: string, imageUri: string | null) => void;
-  deleteCategory: (categoryId: string) => void;
-  addProduct: (product: CatalogProductInput) => void;
-  updateProduct: (productId: string, product: CatalogProductInput) => void;
-  deleteProduct: (productId: string) => void;
-  placeOrder: (order: NewCatalogOrder) => void;
-  updateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  cart: Cart;
+  isCatalogLoading: boolean;
+  isOrdersLoading: boolean;
+  catalogError: string | null;
+  setCartQuantity: (productId: string, quantity: number) => void;
+  refreshCartProducts: (productIds: string[]) => Promise<string | null>;
+  refreshCatalog: (search?: string, categoryId?: string | null) => Promise<void>;
+  refreshOrders: () => Promise<void>;
+  validateVoucher: (code: string, items: { product_id: number; quantity: number }[]) => Promise<VoucherQuote>;
+  placeOrder: (input: {
+    items: { product_id: number; quantity: number }[];
+    voucher_code?: string;
+    payment_method: 'cash_on_delivery' | 'gcash';
+    shipping_address: string;
+  }) => Promise<CatalogOrder>;
 };
 
+const CART_STORAGE_KEY = '@grabit/customer-cart';
 const CatalogContext = createContext<CatalogContextValue | null>(null);
 
-function createId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+function mapProduct(product: CatalogProductResponse): CatalogProduct {
+  return {
+    id: String(product.id),
+    name: product.name,
+    categoryId: String(product.category_id),
+    imageUri: product.image_url,
+    subtitle: product.description ?? '',
+    price: Number(product.price),
+    originalPrice: product.original_price === null ? null : Number(product.original_price),
+    tag: null,
+    stock: product.stock_qty,
+    shippingFee: 0,
+  };
+}
+
+function mapStatus(status: string): OrderStatus {
+  switch (status) {
+    case 'confirmed':
+    case 'processing':
+    case 'ready_for_pickup':
+      return 'Packing';
+    case 'out_for_delivery':
+      return 'Out for Delivery';
+    case 'delivered':
+      return 'Delivered';
+    case 'cancelled':
+    case 'failed':
+      return 'Cancelled';
+    default:
+      return 'Pending';
+  }
+}
+
+function mapOrder(order: OrderResponse): CatalogOrder {
+  return {
+    id: order.order_number,
+    customerName: '',
+    customerEmail: '',
+    shippingAddress: order.shipping_address,
+    items: order.items.map((item) => ({
+      productId: String(item.product_id ?? item.id),
+      productName: item.product_name,
+      categoryName: '',
+      quantity: item.quantity,
+      unitPrice: Number(item.unit_price),
+      unitShippingFee: 0,
+    })),
+    subtotal: Number(order.subtotal),
+    deliveryFee: Number(order.delivery_fee),
+    discountAmount: Number(order.discount_amount),
+    total: Number(order.total_amount),
+    paymentMethod: order.payment_method === 'cash_on_delivery' ? 'Cash on Delivery' : 'Online',
+    status: mapStatus(order.order_status),
+    createdAt: order.created_at,
+  };
+}
+
+function errorText(error: unknown, fallback: string): string {
+  if (isAxiosError(error)) {
+    return apiErrorMessage(error, fallback);
+  }
+  return error instanceof Error ? error.message : fallback;
 }
 
 export function CatalogProvider({ children }: PropsWithChildren) {
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [orders, setOrders] = useState<CatalogOrder[]>([]);
+  const [cart, setCart] = useState<Cart>({});
+  const [cartReady, setCartReady] = useState(false);
+  const [isCatalogLoading, setIsCatalogLoading] = useState(false);
+  const [isOrdersLoading, setIsOrdersLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const catalogRequestId = useRef(0);
 
-  const addCategory = useCallback(
-    (rawName: string, imageUri: string | null) => {
-      const name = rawName.trim();
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(CART_STORAGE_KEY)
+      .then((savedCart) => {
+        if (!active || !savedCart) {
+          return;
+        }
+        const parsed: unknown = JSON.parse(savedCart);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const validCart = Object.fromEntries(
+            Object.entries(parsed).filter(
+              ([, quantity]) => Number.isInteger(quantity) && Number(quantity) > 0,
+            ),
+          ) as Cart;
+          setCart(validCart);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setCatalogError(`Could not restore your saved cart: ${errorText(error, 'Storage error')}`);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setCartReady(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-      if (!name) {
-        throw new Error('Enter a category name.');
+  useEffect(() => {
+    if (!cartReady) {
+      return;
+    }
+    AsyncStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart)).catch((error: unknown) => {
+      setCatalogError(`Could not save your cart: ${errorText(error, 'Storage error')}`);
+    });
+  }, [cart, cartReady]);
+
+  const refreshCatalog = useCallback(async (search = '', categoryId: string | null = null) => {
+    const requestId = ++catalogRequestId.current;
+    setIsCatalogLoading(true);
+    setCatalogError(null);
+    try {
+      const query = new URLSearchParams({ per_page: '50' });
+      if (search.trim()) {
+        query.set('search', search.trim());
       }
-
-      if (categories.some((category) => category.name.toLowerCase() === name.toLowerCase())) {
-        throw new Error('A category with this name already exists.');
+      if (categoryId) {
+        query.set('category_id', categoryId);
       }
-
-      setCategories((current) => [...current, { id: createId('category'), name, imageUri }]);
-    },
-    [categories],
-  );
-
-  const deleteCategory = useCallback(
-    (categoryId: string) => {
-      const category = categories.find((item) => item.id === categoryId);
-
-      if (!category) {
-        throw new Error('This category is no longer available.');
+      const [categoryResponse, productResponse] = await Promise.all([
+        apiClient.get<DataResponse<{ id: number; name: string; image_url?: string | null }[]>>(
+          '/v1/categories',
+        ),
+        apiClient.get<DataResponse<CatalogProductResponse[]>>(`/v1/products?${query.toString()}`),
+      ]);
+      if (requestId === catalogRequestId.current) {
+        setCategories(
+          categoryResponse.data.data.map((category) => ({
+            id: String(category.id),
+            name: category.name,
+            imageUri: category.image_url ?? null,
+          })),
+        );
+        setProducts(productResponse.data.data.map(mapProduct));
       }
-
-      if (products.some((product) => product.categoryId === categoryId)) {
-        throw new Error(`Remove or reassign products in ${category.name} before deleting it.`);
+    } catch (error) {
+      if (requestId === catalogRequestId.current) {
+        setCatalogError(errorText(error, 'Unable to load the store catalog.'));
       }
-
-      setCategories((current) => current.filter((item) => item.id !== categoryId));
-    },
-    [categories, products],
-  );
-
-  const addProduct = useCallback(
-    (product: CatalogProductInput) => {
-      if (!categories.some((category) => category.id === product.categoryId)) {
-        throw new Error('Choose an existing category for this product.');
+    } finally {
+      if (requestId === catalogRequestId.current) {
+        setIsCatalogLoading(false);
       }
+    }
+  }, []);
 
-      if (!Number.isFinite(product.shippingFee) || product.shippingFee < 0) {
-        throw new Error('Shipping fee must be a non-negative amount.');
+  const refreshOrders = useCallback(async () => {
+    setIsOrdersLoading(true);
+    try {
+      const response = await apiClient.get<DataResponse<OrderResponse[]>>('/v1/orders?per_page=50');
+      setOrders(response.data.data.map(mapOrder));
+    } catch (error) {
+      setCatalogError(errorText(error, 'Unable to load your orders.'));
+    } finally {
+      setIsOrdersLoading(false);
+    }
+  }, []);
+
+  const setCartQuantity = useCallback((productId: string, quantity: number) => {
+    setCart((current) => {
+      const next = { ...current };
+      if (quantity > 0) {
+        next[productId] = quantity;
+      } else {
+        delete next[productId];
       }
+      return next;
+    });
+  }, []);
 
-      setProducts((current) => [...current, { ...product, id: createId('product') }]);
-    },
-    [categories],
-  );
-
-  const updateProduct = useCallback(
-    (productId: string, product: CatalogProductInput) => {
-      if (!categories.some((category) => category.id === product.categoryId)) {
-        throw new Error('Choose an existing category for this product.');
-      }
-
-      if (!Number.isFinite(product.shippingFee) || product.shippingFee < 0) {
-        throw new Error('Shipping fee must be a non-negative amount.');
-      }
-
-      if (!products.some((item) => item.id === productId)) {
-        throw new Error('This product is no longer available.');
-      }
-
-      setProducts((current) =>
-        current.map((item) => (item.id === productId ? { ...product, id: productId } : item)),
+  const refreshCartProducts = useCallback(
+    async (productIds: string[]) => {
+      const results = await Promise.all(
+        productIds.map(async (id) => {
+          try {
+            const response = await apiClient.get<DataResponse<CatalogProductResponse>>(
+              `/v1/products/${id}`,
+            );
+            return { id, product: mapProduct(response.data.data) };
+          } catch (error) {
+            if (isAxiosError(error) && error.response?.status === 404) {
+              return { id, product: null };
+            }
+            throw error;
+          }
+        }),
       );
+      let cartChanged = false;
+      const unavailable = results.some(({ product }) => product === null);
+      results.forEach(({ id, product }) => {
+        if (!product) {
+          setCartQuantity(id, 0);
+          cartChanged = true;
+          return;
+        }
+        setProducts((current) => [
+          ...current.filter((item) => item.id !== product.id),
+          product,
+        ]);
+        if (cart[id] > product.stock) {
+          setCartQuantity(id, product.stock);
+          cartChanged = true;
+        }
+      });
+
+      if (unavailable) {
+        return 'Unavailable products were removed from your cart.';
+      }
+      return cartChanged ? 'Cart quantities were updated to match available stock.' : null;
     },
-    [categories, products],
+    [cart, setCartQuantity],
   );
 
-  const deleteProduct = useCallback(
-    (productId: string) => {
-      if (!products.some((product) => product.id === productId)) {
-        throw new Error('This product is no longer available.');
-      }
-
-      setProducts((current) => current.filter((product) => product.id !== productId));
+  const validateVoucher = useCallback(
+    async (code: string, items: { product_id: number; quantity: number }[]) => {
+      const response = await apiClient.post<DataResponse<{
+        code: string;
+        name: string;
+        subtotal: string | number;
+        delivery_fee: string | number;
+        discount_amount: string | number;
+        total_amount: string | number;
+      }>>('/v1/vouchers/validate', { code, items });
+      return {
+        code: response.data.data.code,
+        name: response.data.data.name,
+        subtotal: Number(response.data.data.subtotal),
+        deliveryFee: Number(response.data.data.delivery_fee),
+        discountAmount: Number(response.data.data.discount_amount),
+        totalAmount: Number(response.data.data.total_amount),
+      };
     },
-    [products],
+    [],
   );
 
   const placeOrder = useCallback(
-    (order: NewCatalogOrder) => {
-      if (order.items.length === 0) {
-        throw new Error('Add an item before placing an order.');
-      }
-
-      for (const item of order.items) {
-        const product = products.find((current) => current.id === item.productId);
-
-        if (!product || product.stock < item.quantity) {
-          throw new Error(`${item.productName} is no longer available in that quantity.`);
-        }
-      }
-
-      const placedOrder: CatalogOrder = {
-        ...order,
-        id: createId('order').toUpperCase(),
-        status: 'Pending',
-        createdAt: new Date().toISOString(),
-      };
-
-      setOrders((current) => [placedOrder, ...current]);
-      setProducts((current) =>
-        current.map((product) => {
-          const orderedQuantity =
-            order.items.find((item) => item.productId === product.id)?.quantity ?? 0;
-
-          return orderedQuantity > 0
-            ? { ...product, stock: product.stock - orderedQuantity }
-            : product;
-        }),
-      );
+    async (input: {
+      items: { product_id: number; quantity: number }[];
+      voucher_code?: string;
+      payment_method: 'cash_on_delivery' | 'gcash';
+      shipping_address: string;
+    }) => {
+      const response = await apiClient.post<DataResponse<OrderResponse>>('/v1/orders', input);
+      const order = mapOrder(response.data.data);
+      setOrders((current) => [order, ...current.filter((item) => item.id !== order.id)]);
+      await refreshCatalog();
+      return order;
     },
-    [products],
-  );
-
-  const updateOrderStatus = useCallback(
-    (orderId: string, status: OrderStatus) => {
-      if (!orders.some((order) => order.id === orderId)) {
-        throw new Error('This order is no longer available.');
-      }
-
-      setOrders((current) =>
-        current.map((order) => (order.id === orderId ? { ...order, status } : order)),
-      );
-    },
-    [orders],
+    [refreshCatalog],
   );
 
   const value = useMemo(
@@ -207,25 +384,31 @@ export function CatalogProvider({ children }: PropsWithChildren) {
       categories,
       products,
       orders,
-      addCategory,
-      deleteCategory,
-      addProduct,
-      updateProduct,
-      deleteProduct,
+      cart,
+      isCatalogLoading,
+      isOrdersLoading,
+      catalogError,
+      setCartQuantity,
+      refreshCartProducts,
+      refreshCatalog,
+      refreshOrders,
+      validateVoucher,
       placeOrder,
-      updateOrderStatus,
     }),
     [
-      addCategory,
-      addProduct,
       categories,
-      deleteCategory,
-      deleteProduct,
-      orders,
-      placeOrder,
       products,
-      updateOrderStatus,
-      updateProduct,
+      orders,
+      cart,
+      isCatalogLoading,
+      isOrdersLoading,
+      catalogError,
+      setCartQuantity,
+      refreshCartProducts,
+      refreshCatalog,
+      refreshOrders,
+      validateVoucher,
+      placeOrder,
     ],
   );
 
@@ -234,10 +417,8 @@ export function CatalogProvider({ children }: PropsWithChildren) {
 
 export function useCatalog(): CatalogContextValue {
   const context = useContext(CatalogContext);
-
   if (!context) {
     throw new Error('useCatalog must be used within a CatalogProvider.');
   }
-
   return context;
 }
