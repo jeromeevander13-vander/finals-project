@@ -7,6 +7,7 @@ export type ApiUser = {
   id: number;
   name: string;
   email: string;
+  phone?: string | null;
   role?: string | null;
 };
 
@@ -115,6 +116,21 @@ export async function fetchCurrentUser(): Promise<{ user: ApiUser }> {
       throw new Error('Unauthorized');
     }
     throw new Error(apiErrorMessage(error, 'Unable to validate the session.'));
+  }
+}
+
+export async function updateProfile(input: {
+  name: string;
+  phone: string | null;
+}): Promise<{ user: ApiUser }> {
+  try {
+    const { data } = await apiClient.patch<{ user?: ApiUser }>('/v1/me', input);
+    if (!data.user) {
+      throw new Error('The server did not return the updated profile.');
+    }
+    return { user: data.user };
+  } catch (error) {
+    throwRequestError(error, 'Unable to update your profile.');
   }
 }
 

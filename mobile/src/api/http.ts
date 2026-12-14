@@ -56,7 +56,7 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
       (error.code === 'ECONNABORTED'
         ? 'The server took too long to respond. Please try again.'
         : error.message === 'Network Error'
-          ? "Unable to reach the API. Check the server and EXPO_PUBLIC_API_URL; Expo Go needs your computer's LAN IP."
+          ? 'Unable to reach the server. Check your internet connection or API URL.'
           : fallback)
     );
   }

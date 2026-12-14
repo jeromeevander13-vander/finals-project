@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RiderOrderResource;
 use App\Models\Order;
+use App\Notifications\OrderStatusUpdatedNotification;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
@@ -29,11 +30,12 @@ class RiderOrderController extends Controller
 
     public function markDelivered(Request $request, int $id): RiderOrderResource
     {
-        $order = DB::transaction(function () use ($request, $id): Order {
+        [$order, $previousStatus] = DB::transaction(function () use ($request, $id): array {
             $order = Order::query()
                 ->where('rider_id', $request->user()->id)
                 ->lockForUpdate()
                 ->findOrFail($id);
+            $previousStatus = $order->order_status;
 
             if (! in_array($order->order_status, [
                 Order::STATUS_OUT_FOR_DELIVERY,
@@ -50,8 +52,16 @@ class RiderOrderController extends Controller
             }
             $order->save();
 
-            return $order->load(['user', 'items']);
+            return [$order->load(['user', 'rider', 'items']), $previousStatus];
         });
+
+        if ($order->user && $previousStatus !== $order->order_status) {
+            try {
+                $order->user->notify(new OrderStatusUpdatedNotification($order, $previousStatus));
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
 
         return new RiderOrderResource($order);
     }

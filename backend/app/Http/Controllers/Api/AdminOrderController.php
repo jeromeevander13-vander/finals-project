@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminOrderResource;
 use App\Models\Order;
 use App\Models\User;
+use App\Notifications\OrderStatusUpdatedNotification;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
@@ -62,13 +63,22 @@ class AdminOrderController extends Controller
             ]);
         }
 
-        $order = DB::transaction(function () use ($validated, $id): Order {
+        [$order, $previousStatus] = DB::transaction(function () use ($validated, $id): array {
             $order = Order::query()->lockForUpdate()->findOrFail($id);
+            $previousStatus = $order->order_status;
             $order->fill($validated);
             $order->save();
 
-            return $order->load(['user', 'rider', 'items']);
+            return [$order->load(['user', 'rider', 'items']), $previousStatus];
         });
+
+        if ($order->user && $previousStatus !== $order->order_status) {
+            try {
+                $order->user->notify(new OrderStatusUpdatedNotification($order, $previousStatus));
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
 
         return new AdminOrderResource($order);
     }

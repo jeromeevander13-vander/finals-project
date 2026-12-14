@@ -2060,6 +2060,9 @@ function OrdersSection({
               </View>
               <View style={styles.divider} />
               <Text style={styles.customerName}>{order.customer?.name ?? 'Customer'}</Text>
+              <Text style={styles.orderSecondary}>
+                {order.customer?.phone || 'No mobile number provided'}
+              </Text>
               {!!order.customer?.email && (
                 <Text style={styles.orderSecondary}>{order.customer.email}</Text>
               )}

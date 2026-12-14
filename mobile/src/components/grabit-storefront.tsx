@@ -28,7 +28,7 @@ import {
   notifySuccess,
 } from '@/components/animated-ui';
 import { ShopTab, ShopTabBar } from '@/components/shop-tab-bar';
-import type { CatalogCategory, CatalogOrder, CatalogProduct, VoucherQuote } from '@/hooks/use-catalog';
+import type { CatalogCategory, CatalogOrder, CatalogProduct } from '@/hooks/use-catalog';
 import { useCatalog } from '@/hooks/use-catalog';
 import { useAuth } from '@/hooks/use-auth';
 import { formatCurrency, useAppTheme } from '@/theme/app-theme';
@@ -348,7 +348,7 @@ export function GrabitStorefront({
   onSignOut,
   signOutError,
 }: GrabitStorefrontProps) {
-  const { user } = useAuth();
+  const { user, updateProfile } = useAuth();
   const { mode, palette, toggleTheme, themeError } = useAppTheme();
   const styles = useMemo(() => createStorefrontStyles(palette), [palette]);
   const {
@@ -363,25 +363,26 @@ export function GrabitStorefront({
     refreshCartProducts,
     refreshCatalog,
     refreshOrders,
-    validateVoucher,
     placeOrder: submitOrder,
   } = useCatalog();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [activeTab, setActiveTab] = useState<ShopTab>('home');
   const [address, setAddress] = useState('Estaca, Compostela, Cebu');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
   const [wishlistedIds, setWishlistedIds] = useState<Set<string>>(() => new Set());
-  const [paymentMethod, setPaymentMethod] = useState<'Cash on Delivery' | 'GCash'>(
-    'Cash on Delivery',
-  );
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [voucherCode, setVoucherCode] = useState('');
-  const [voucherQuote, setVoucherQuote] = useState<VoucherQuote | null>(null);
-  const [voucherError, setVoucherError] = useState<string | null>(null);
-  const [isValidatingVoucher, setIsValidatingVoucher] = useState(false);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [profileNameDraft, setProfileNameDraft] = useState<string | null>(null);
+  const [profilePhoneDraft, setProfilePhoneDraft] = useState<string | null>(null);
+  const [profileAddressDraft, setProfileAddressDraft] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  const profileName = profileNameDraft ?? user?.name ?? '';
+  const profilePhone = profilePhoneDraft ?? user?.phone ?? '';
+  const profileAddress = profileAddressDraft ?? address;
   const [selectedProduct, setSelectedProduct] = useState<CatalogProduct | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<CatalogOrder | null>(null);
   const [toast, setToast] = useState<{
@@ -403,9 +404,8 @@ export function GrabitStorefront({
     [cart, products],
   );
   const subtotal = cartItems.reduce((total, item) => total + item.product.price * item.quantity, 0);
-  const deliveryFee = cartItems.length ? voucherQuote?.deliveryFee ?? 49 : 0;
-  const discountAmount = voucherQuote?.discountAmount ?? 0;
-  const total = voucherQuote?.totalAmount ?? Math.max(0, subtotal + deliveryFee - discountAmount);
+  const deliveryFee = cartItems.length ? 49 : 0;
+  const total = subtotal + deliveryFee;
   const productCardWidth = Math.floor((Math.min(windowWidth, 940) - 48 - 12) / 2);
 
   const categoryNameById = new Map(categories.map((category) => [category.id, category.name]));
@@ -451,7 +451,6 @@ export function GrabitStorefront({
     }
 
     setCartQuantity(productId, (cart[productId] ?? 0) + delta);
-    setVoucherQuote(null);
     setCheckoutError(null);
     return true;
   }
@@ -531,30 +530,33 @@ export function GrabitStorefront({
     });
   }
 
-  async function validatePromoCode() {
-    if (!voucherCode.trim()) {
-      setVoucherError('Enter a promo code.');
+  async function saveProfile() {
+    const trimmedName = profileName.trim();
+    if (!trimmedName) {
+      setProfileError('Enter your name so the admin and rider know who to deliver to.');
+      return;
+    }
+    if (isSavingProfile) {
       return;
     }
 
-    setIsValidatingVoucher(true);
-    setVoucherError(null);
+    setIsSavingProfile(true);
+    setProfileError(null);
     try {
-      const quote = await validateVoucher(
-        voucherCode.trim(),
-        cartItems.map(({ product, quantity }) => ({
-          product_id: Number(product.id),
-          quantity,
-        })),
-      );
-      setVoucherQuote(quote);
+      const trimmedPhone = profilePhone.trim();
+      await updateProfile(trimmedName, trimmedPhone ? trimmedPhone : null);
+      if (profileAddressDraft !== null) {
+        setAddress(profileAddressDraft.trim());
+        setProfileAddressDraft(null);
+      }
+      setProfileNameDraft(null);
+      setProfilePhoneDraft(null);
       notifySuccess();
-      showToast('Voucher applied.');
+      showToast('Profile updated.');
     } catch (error) {
-      setVoucherQuote(null);
-      setVoucherError(error instanceof Error ? error.message : 'Unable to validate this code.');
+      setProfileError(error instanceof Error ? error.message : 'Unable to save your profile.');
     } finally {
-      setIsValidatingVoucher(false);
+      setIsSavingProfile(false);
     }
   }
 
@@ -574,14 +576,10 @@ export function GrabitStorefront({
           product_id: Number(product.id),
           quantity,
         })),
-        ...(voucherQuote ? { voucher_code: voucherQuote.code } : {}),
-        payment_method: paymentMethod === 'Cash on Delivery' ? 'cash_on_delivery' : 'gcash',
+        payment_method: 'cash_on_delivery',
         shipping_address: address.trim(),
       });
       cartItems.forEach(({ product }) => setCartQuantity(product.id, 0));
-      setVoucherQuote(null);
-      setVoucherCode('');
-      setVoucherError(null);
       setCheckoutError(null);
       setActiveTab('orders');
       notifySuccess();
@@ -598,11 +596,6 @@ export function GrabitStorefront({
       showToast(checkoutError, 'error', {
         label: 'Dismiss',
         onPress: () => setCheckoutError(null),
-      });
-    } else if (voucherError) {
-      showToast(voucherError, 'error', {
-        label: 'Dismiss',
-        onPress: () => setVoucherError(null),
       });
     } else if (catalogError) {
       showToast(catalogError, 'error', {
@@ -621,7 +614,6 @@ export function GrabitStorefront({
     showToast,
     signOutError,
     themeError,
-    voucherError,
   ]);
 
   return (
@@ -976,85 +968,17 @@ export function GrabitStorefront({
                 <View style={styles.surfaceCard}>
                   <Text style={styles.cardTitle}>Payment method</Text>
                   <View style={styles.paymentOptions}>
-                    {(['Cash on Delivery', 'GCash'] as const).map((method) => {
-                      const isSelected = paymentMethod === method;
-
-                      return (
-                        <SpringPressable
-                          accessibilityRole="radio"
-                          accessibilityState={{ checked: isSelected }}
-                          key={method}
-                          onPress={() => {
-                            if (!isSelected) {
-                              impactLight();
-                              setPaymentMethod(method);
-                            }
-                          }}
-                          style={[styles.paymentOption, isSelected && styles.selectedPaymentOption]}>
-                          <View style={[styles.radio, isSelected && styles.radioSelected]}>
-                            {isSelected && <View style={styles.radioDot} />}
-                          </View>
-                          <View style={styles.paymentCopy}>
-                            <Text style={styles.paymentName}>{method}</Text>
-                            <Text style={styles.paymentHint}>
-                              {method === 'GCash' ? 'Pay securely with GCash' : 'Pay when it arrives'}
-                            </Text>
-                          </View>
-                          <Text style={styles.paymentMark}>
-                            {method === 'GCash' ? 'G' : '₱'}
-                          </Text>
-                        </SpringPressable>
-                      );
-                    })}
+                    <View style={[styles.paymentOption, styles.selectedPaymentOption]}>
+                      <View style={[styles.radio, styles.radioSelected]}>
+                        <View style={styles.radioDot} />
+                      </View>
+                      <View style={styles.paymentCopy}>
+                        <Text style={styles.paymentName}>Cash on Delivery</Text>
+                        <Text style={styles.paymentHint}>Pay when it arrives</Text>
+                      </View>
+                      <Text style={styles.paymentMark}>₱</Text>
+                    </View>
                   </View>
-                </View>
-
-                <View style={styles.surfaceCard}>
-                  <Text style={styles.cardTitle}>Promo code</Text>
-                  <View style={styles.voucherRow}>
-                    <TextInput
-                      accessibilityLabel="Promo code"
-                      autoCapitalize="characters"
-                      autoCorrect={false}
-                      editable={!voucherQuote}
-                      onChangeText={(value) => {
-                        setVoucherCode(value);
-                        setVoucherQuote(null);
-                        setVoucherError(null);
-                      }}
-                      placeholder="Enter code"
-                      placeholderTextColor={palette.mutedSecondary}
-                      style={styles.voucherInput}
-                      value={voucherCode}
-                    />
-                    <SpringPressable
-                      accessibilityRole="button"
-                      disabled={isValidatingVoucher || cartItems.length === 0}
-                      onPress={() => {
-                        if (voucherQuote) {
-                          setVoucherQuote(null);
-                        } else {
-                          void validatePromoCode();
-                        }
-                      }}
-                      style={[
-                        styles.voucherButton,
-                        (isValidatingVoucher || cartItems.length === 0) && styles.disabledButton,
-                      ]}>
-                      {isValidatingVoucher ? (
-                        <ActivityIndicator size="small" color={palette.orange} />
-                      ) : (
-                        <Text style={styles.voucherButtonText}>
-                          {voucherQuote ? 'Remove' : 'Apply'}
-                        </Text>
-                      )}
-                    </SpringPressable>
-                  </View>
-                  {voucherQuote && (
-                    <Text style={styles.voucherSuccess}>
-                      {voucherQuote.name} applied · Save {formatPrice(voucherQuote.discountAmount)}
-                    </Text>
-                  )}
                 </View>
 
                 <View style={styles.surfaceCard}>
@@ -1067,12 +991,6 @@ export function GrabitStorefront({
                     <Text style={styles.summaryLabel}>Delivery fee</Text>
                     <Text style={styles.summaryValue}>{formatPrice(deliveryFee)}</Text>
                   </View>
-                  {discountAmount > 0 && (
-                    <View style={styles.summaryRow}>
-                      <Text style={styles.summaryLabel}>Promo discount</Text>
-                      <Text style={styles.freeDelivery}>−{formatPrice(discountAmount)}</Text>
-                    </View>
-                  )}
                   <View style={[styles.divider, styles.summaryDivider]} />
                   <View style={styles.summaryRow}>
                     <Text style={styles.totalLabel}>Total</Text>
@@ -1238,7 +1156,11 @@ export function GrabitStorefront({
               </View>
               <View style={styles.profileCopy}>
                 <Text style={styles.profileName}>{user?.name ?? 'GrabIt customer'}</Text>
-                <Text style={styles.profileDescription}>{user?.email ?? 'Customer account'}</Text>
+                <Text style={styles.profileDescription}>
+                  {user?.phone
+                    ? `${user?.email ?? 'Customer account'} · ${user.phone}`
+                    : (user?.email ?? 'Customer account')}
+                </Text>
               </View>
               <SymbolView
                 name={{ ios: 'checkmark.seal.fill', android: 'verified', web: 'verified' }}
@@ -1248,20 +1170,60 @@ export function GrabitStorefront({
             </View>
 
             <View style={styles.surfaceCard}>
-              <Text style={styles.cardTitle}>Delivery address</Text>
-              <View style={styles.profileAddress}>
-                <View style={styles.profileAddressIcon}>
-                  <SymbolView
-                    name={{ ios: 'mappin.and.ellipse', android: 'location_on', web: 'location_on' }}
-                    size={17}
-                    tintColor={palette.orange}
-                  />
-                </View>
-                <Text style={styles.profileAddressText}>
-                  {address.trim() || 'Add an address on the Home tab'}
-                </Text>
-              </View>
-              <Text style={styles.profileHint}>Edit this anytime from the Home screen.</Text>
+              <Text style={styles.cardTitle}>Customer details</Text>
+              <Text style={styles.profileFieldLabel}>Full name</Text>
+              <TextInput
+                accessibilityLabel="Full name"
+                autoCapitalize="words"
+                onChangeText={(value) => {
+                  setProfileNameDraft(value);
+                  setProfileError(null);
+                }}
+                placeholder="Enter your full name"
+                placeholderTextColor={palette.mutedSecondary}
+                style={styles.profileInput}
+                value={profileName}
+              />
+              <Text style={styles.profileFieldLabel}>Mobile number</Text>
+              <TextInput
+                accessibilityLabel="Mobile number"
+                keyboardType="phone-pad"
+                onChangeText={(value) => {
+                  setProfilePhoneDraft(value);
+                  setProfileError(null);
+                }}
+                placeholder="e.g. 0917 123 4567"
+                placeholderTextColor={palette.mutedSecondary}
+                style={styles.profileInput}
+                value={profilePhone}
+              />
+              <Text style={styles.profileFieldLabel}>Delivery address</Text>
+              <TextInput
+                accessibilityLabel="Delivery address"
+                onChangeText={(value) => {
+                  setProfileAddressDraft(value);
+                  setProfileError(null);
+                }}
+                placeholder="Enter your delivery address"
+                placeholderTextColor={palette.mutedSecondary}
+                style={styles.profileInput}
+                value={profileAddress}
+              />
+              {profileError && <Text style={styles.profileErrorText}>{profileError}</Text>}
+              <SpringPressable
+                accessibilityRole="button"
+                disabled={isSavingProfile}
+                onPress={() => void saveProfile()}
+                style={[styles.profileSaveButton, isSavingProfile && styles.disabledButton]}>
+                {isSavingProfile ? (
+                  <ActivityIndicator size="small" color={palette.white} />
+                ) : (
+                  <Text style={styles.profileSaveButtonText}>Save profile</Text>
+                )}
+              </SpringPressable>
+              <Text style={styles.profileHint}>
+                Shared with the admin and delivery rider for your orders.
+              </Text>
             </View>
 
             <View style={styles.signOutCard}>
@@ -1308,7 +1270,7 @@ export function GrabitStorefront({
         visible={selectedProduct !== null}>
           <ScrollView
             contentContainerStyle={styles.productDetailContent}
-            style={styles.productDetailSheet}>
+            style={[styles.productDetailSheet, { maxHeight: Math.round(windowHeight * 0.85) }]}>
             <SpringPressable
               accessibilityRole="button"
               accessibilityLabel="Close product details"
@@ -1393,10 +1355,12 @@ export function GrabitStorefront({
         sheetWrapperStyle={styles.sheetWrapper}
         visible={selectedOrder !== null}>
         <ScrollView
+          bounces={false}
           contentContainerStyle={styles.orderDetailContent}
-          style={styles.orderDetailSheet}>
+          showsVerticalScrollIndicator
+          style={[styles.orderDetailSheet, { maxHeight: Math.round(windowHeight * 0.82) }]}>
           <View style={styles.sheetHeading}>
-            <View>
+            <View style={styles.sheetHeadingCopy}>
               <Text style={styles.sheetEyebrow}>ORDER DETAILS</Text>
               <Text style={styles.sheetTitle}>{selectedOrder?.id}</Text>
             </View>
@@ -2113,48 +2077,6 @@ function createStorefrontStyles(palette: AppThemePalette) {
     borderRadius: 18,
     backgroundColor: '#FFFFFF',
   },
-  voucherRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 10,
-  },
-  voucherInput: {
-    flex: 1,
-    minHeight: 42,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: '#ECE4DC',
-    borderRadius: 12,
-    color: '#332A23',
-    fontSize: 12,
-  },
-  voucherButton: {
-    minWidth: 76,
-    minHeight: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: '#FFF0E6',
-  },
-  voucherButtonText: {
-    color: '#D85A0A',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  voucherError: {
-    marginTop: 7,
-    color: '#B8462E',
-    fontSize: 10,
-  },
-  voucherSuccess: {
-    marginTop: 7,
-    color: '#3E8A52',
-    fontSize: 10,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
   cartItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2523,29 +2445,46 @@ function createStorefrontStyles(palette: AppThemePalette) {
     color: '#837367',
     fontSize: 10,
   },
-  profileAddress: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  profileAddressIcon: {
-    width: 34,
-    height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-    backgroundColor: '#FFF0E6',
-  },
-  profileAddressText: {
-    flex: 1,
-    color: '#55483E',
-    fontSize: 11,
-    fontWeight: '600',
-  },
   profileHint: {
     marginTop: 9,
     color: '#9A8E84',
     fontSize: 9,
+  },
+  profileFieldLabel: {
+    marginTop: 10,
+    marginBottom: 5,
+    color: '#776B61',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  profileInput: {
+    minHeight: 42,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#ECE4DC',
+    borderRadius: 12,
+    color: '#332A23',
+    fontSize: 12,
+    backgroundColor: '#FAF6F2',
+  },
+  profileErrorText: {
+    marginTop: 8,
+    color: '#B8462E',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  profileSaveButton: {
+    minHeight: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 12,
+    borderRadius: 12,
+    backgroundColor: '#FF6B00',
+  },
+  profileSaveButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
   signOutCard: {
     flexDirection: 'row',
@@ -2689,7 +2628,6 @@ function createStorefrontStyles(palette: AppThemePalette) {
     fontWeight: '800',
   },
   orderDetailSheet: {
-    maxHeight: '78%',
     paddingHorizontal: 20,
     paddingTop: 20,
     borderWidth: 1,
@@ -2700,13 +2638,18 @@ function createStorefrontStyles(palette: AppThemePalette) {
   },
   orderDetailContent: {
     gap: 12,
-    paddingBottom: 28,
+    paddingBottom: 36,
   },
   sheetHeading: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
     marginBottom: 3,
+  },
+  sheetHeadingCopy: {
+    flex: 1,
+    minWidth: 0,
   },
   sheetEyebrow: {
     color: '#91867D',
@@ -2717,12 +2660,14 @@ function createStorefrontStyles(palette: AppThemePalette) {
   sheetTitle: {
     marginTop: 4,
     color: '#302820',
-    fontSize: 21,
+    fontSize: 18,
+    lineHeight: 23,
     fontWeight: '900',
   },
   sheetCloseButton: {
     width: 44,
     height: 44,
+    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 14,

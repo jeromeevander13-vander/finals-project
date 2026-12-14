@@ -7,6 +7,7 @@ import {
   login,
   logout,
   register,
+  updateProfile as updateProfileRequest,
 } from '@/api/client';
 import { setUnauthorizedHandler } from '@/api/http';
 import type { ApiUser } from '@/api/client';
@@ -30,6 +31,7 @@ type AuthContextValue = {
     password: string,
     passwordConfirmation: string,
   ) => Promise<void>;
+  updateProfile: (name: string, phone: string | null) => Promise<AuthUser>;
   signOut: () => Promise<void>;
 };
 
@@ -131,6 +133,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
     [],
   );
 
+  const updateProfile = useCallback(async (name: string, phone: string | null) => {
+    const response = await updateProfileRequest({ name, phone });
+    const updatedUser = normalizeUser(response.user);
+    setUser(updatedUser);
+    return updatedUser;
+  }, []);
+
   const signOut = useCallback(async () => {
     try {
       await logout();
@@ -150,6 +159,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       signIn,
       completeEmailVerification,
       signUp,
+      updateProfile,
       signOut,
     }),
     [
@@ -159,6 +169,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       signIn,
       completeEmailVerification,
       signUp,
+      updateProfile,
       signOut,
       token,
       user,

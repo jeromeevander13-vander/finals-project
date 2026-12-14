@@ -78,6 +78,26 @@ class AuthController extends Controller
         ]);
     }
 
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $user = $request->user();
+        $phone = isset($validated['phone']) ? trim($validated['phone']) : null;
+        $user->update([
+            'name' => trim($validated['name']),
+            'phone' => $phone !== '' ? $phone : null,
+        ]);
+
+        return response()->json([
+            'message' => 'Profile updated.',
+            'user' => $user->fresh(),
+        ]);
+    }
+
     public function logout(Request $request): JsonResponse
     {
         $request->user()->currentAccessToken()?->delete();
