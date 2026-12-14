@@ -1,30 +1,12 @@
 import { Redirect } from 'expo-router';
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { RiderDeliveriesScreen } from '@/components/rider-deliveries-screen';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { GrabitStorefront } from '@/components/grabit-storefront';
 import { useAuth } from '@/hooks/use-auth';
 
 export default function DeliveriesScreen() {
-  const { isAuthenticated, user, signOut } = useAuth();
-  const [isSigningOut, setIsSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
-
-  async function handleSignOut() {
-    setSignOutError(null);
-    setIsSigningOut(true);
-
-    try {
-      await signOut();
-    } catch (error) {
-      setSignOutError(
-        error instanceof Error ? error.message : 'Unable to sign out. Please try again.',
-      );
-    } finally {
-      setIsSigningOut(false);
-    }
-  }
+  const { isAuthenticated, user } = useAuth();
 
   if (!isAuthenticated) {
     return (
@@ -42,14 +24,18 @@ export default function DeliveriesScreen() {
     );
   }
 
+  if (user?.role !== 'rider') {
+    return (
+      <View style={styles.screenRoot}>
+        <Redirect href="/" />
+      </View>
+    );
+  }
+
   return (
     <View style={styles.screenRoot}>
       <SafeAreaView style={styles.safeArea}>
-        <GrabitStorefront
-          isSigningOut={isSigningOut}
-          onSignOut={() => void handleSignOut()}
-          signOutError={signOutError}
-        />
+        <RiderDeliveriesScreen />
       </SafeAreaView>
     </View>
   );

@@ -9,7 +9,9 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\MobileAuthController;
 use App\Http\Controllers\Api\OrderController;
+use App\Http\Controllers\Api\RiderOrderController;
 use App\Http\Middleware\EnsureAdmin;
+use App\Http\Middleware\EnsureRider;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ping', function () {
@@ -70,6 +72,14 @@ Route::prefix('v1')->group(function () {
             Route::patch('/products/{id}/stock', [AdminInventoryController::class, 'adjust'])
                 ->whereNumber('id');
             Route::get('/riders', [AdminRiderController::class, 'index']);
+        });
+
+    Route::prefix('rider')
+        ->middleware(['auth:sanctum', 'verified', EnsureRider::class])
+        ->group(function () {
+            Route::get('/orders', [RiderOrderController::class, 'index']);
+            Route::patch('/orders/{id}/status', [RiderOrderController::class, 'markDelivered'])
+                ->whereNumber('id');
         });
 
     Route::middleware(['auth:sanctum', 'verified'])->group(function () {
