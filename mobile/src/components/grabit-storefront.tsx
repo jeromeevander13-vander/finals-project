@@ -1,9 +1,8 @@
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,11 +12,27 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import Animated, {
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 
+import {
+  AnimatedBottomSheet,
+  SkeletonPulse,
+  SpringPressable,
+  ToastBanner,
+  impactLight,
+  notifySuccess,
+} from '@/components/animated-ui';
 import { ShopTab, ShopTabBar } from '@/components/shop-tab-bar';
-import type { CatalogProduct, VoucherQuote } from '@/hooks/use-catalog';
+import type { CatalogCategory, CatalogOrder, CatalogProduct, VoucherQuote } from '@/hooks/use-catalog';
 import { useCatalog } from '@/hooks/use-catalog';
 import { useAuth } from '@/hooks/use-auth';
+import { formatCurrency, useAppTheme } from '@/theme/app-theme';
+import type { AppThemePalette } from '@/theme/app-theme';
 
 type GrabitStorefrontProps = {
   isSigningOut: boolean;
@@ -26,30 +41,41 @@ type GrabitStorefrontProps = {
 };
 
 function formatPrice(amount: number): string {
-  return `₱${amount.toLocaleString('en-PH')}`;
+  return formatCurrency(amount);
 }
 
 function ProductCard({
   product,
   categoryName,
+  index,
   width,
   quantity,
   isWishlisted,
+  palette,
+  styles,
   onAdd,
   onToggleWishlist,
   onViewDetails,
 }: {
   product: CatalogProduct;
   categoryName: string;
+  index: number;
   width: number;
   quantity: number;
   isWishlisted: boolean;
+  palette: ReturnType<typeof useAppTheme>['palette'];
+  styles: StorefrontStyles;
   onAdd: () => void;
   onToggleWishlist: () => void;
   onViewDetails: () => void;
 }) {
   return (
-    <View style={[styles.productCard, { width }]}>
+    <Animated.View entering={FadeInDown.delay(index * 45).duration(360)}>
+      <SpringPressable
+        accessibilityLabel={`View ${product.name} details`}
+        accessibilityRole="button"
+        onPress={onViewDetails}
+        style={[styles.productCard, { width }]}>
       <View style={styles.productArt}>
         {product.imageUri ? (
           <Image
@@ -65,7 +91,7 @@ function ProductCard({
               accessibilityLabel={`${product.name} product placeholder`}
               name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
               size={44}
-              tintColor="#D87536"
+              tintColor={palette.orange}
             />
           </>
         )}
@@ -76,11 +102,14 @@ function ProductCard({
             </Text>
           </View>
         )}
-        <Pressable
+        <SpringPressable
           accessibilityRole="button"
           accessibilityLabel={isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
-          onPress={onToggleWishlist}
-          style={({ pressed }) => [styles.wishlistButton, pressed && styles.pressed]}>
+          onPress={(event) => {
+            event.stopPropagation();
+            onToggleWishlist();
+          }}
+          style={styles.wishlistButton}>
           <SymbolView
             name={{
               ios: isWishlisted ? 'heart.fill' : 'heart',
@@ -88,15 +117,13 @@ function ProductCard({
               web: isWishlisted ? 'favorite' : 'favorite_border',
             }}
             size={17}
-            tintColor={isWishlisted ? '#FF6B00' : '#685F58'}
+            tintColor={isWishlisted ? palette.orange : palette.muted}
           />
-        </Pressable>
+        </SpringPressable>
       </View>
       <View style={styles.productInfo}>
         <Text style={styles.productCategory}>{categoryName}</Text>
-        <Pressable accessibilityRole="button" onPress={onViewDetails}>
-          <Text numberOfLines={1} style={styles.productName}>{product.name}</Text>
-        </Pressable>
+        <Text numberOfLines={1} style={styles.productName}>{product.name}</Text>
         <Text numberOfLines={1} style={styles.productDetail}>
           {product.subtitle}
         </Text>
@@ -110,53 +137,208 @@ function ProductCard({
               <Text style={styles.originalPrice}>{formatPrice(product.originalPrice)}</Text>
             )}
           </View>
-          <Pressable
+          <SpringPressable
             accessibilityRole="button"
             accessibilityLabel={`Add ${product.name} to cart`}
             disabled={product.stock === 0 || quantity >= product.stock}
-            onPress={onAdd}
-            style={({ pressed }) => [
+            onPress={(event) => {
+              event.stopPropagation();
+              onAdd();
+            }}
+            style={[
               styles.addButton,
               (product.stock === 0 || quantity >= product.stock) && styles.disabledAddButton,
-              pressed && styles.pressed,
             ]}>
             <Text style={styles.addButtonPlus}>{product.stock === 0 ? '' : '+'}</Text>
             <Text style={styles.addButtonText}>
               {product.stock === 0 ? 'Sold out' : quantity > 0 ? `${quantity} · Add` : 'Add'}
             </Text>
-          </Pressable>
+          </SpringPressable>
         </View>
       </View>
-    </View>
+      </SpringPressable>
+    </Animated.View>
   );
 }
 
 function QuantityControl({
+  styles,
   quantity,
   onDecrease,
   onIncrease,
 }: {
+  styles: StorefrontStyles;
   quantity: number;
   onDecrease: () => void;
   onIncrease: () => void;
 }) {
   return (
     <View style={styles.quantityControl}>
-      <Pressable
+      <SpringPressable
         accessibilityRole="button"
         accessibilityLabel="Decrease quantity"
-        onPress={onDecrease}
+        onPress={() => {
+          impactLight();
+          onDecrease();
+        }}
         style={styles.quantityButton}>
         <Text style={styles.quantitySign}>−</Text>
-      </Pressable>
+      </SpringPressable>
       <Text style={styles.quantityText}>{quantity}</Text>
-      <Pressable
+      <SpringPressable
         accessibilityRole="button"
         accessibilityLabel="Increase quantity"
-        onPress={onIncrease}
+        onPress={() => {
+          impactLight();
+          onIncrease();
+        }}
         style={styles.quantityButton}>
         <Text style={styles.quantitySign}>+</Text>
-      </Pressable>
+      </SpringPressable>
+    </View>
+  );
+}
+
+type StorefrontStyles = ReturnType<typeof createStorefrontStyles>;
+
+function CategoryFilters({
+  activeCategoryId,
+  categories,
+  onSelect,
+  palette,
+  styles,
+}: {
+  activeCategoryId: string | null;
+  categories: CatalogCategory[];
+  onSelect: (categoryId: string | null) => void;
+  palette: ReturnType<typeof useAppTheme>['palette'];
+  styles: StorefrontStyles;
+}) {
+  const tabs = [{ id: null, name: 'All', imageUri: null }, ...categories];
+  const positions = useRef(new Map<string, { left: number; width: number }>());
+  const indicatorLeft = useSharedValue(0);
+  const indicatorWidth = useSharedValue(0);
+  const indicatorStyle = useAnimatedStyle(() => ({
+    width: indicatorWidth.value,
+    transform: [{ translateX: indicatorLeft.value }],
+  }));
+  const activeKey = activeCategoryId ?? 'all-categories';
+
+  useEffect(() => {
+    const position = positions.current.get(activeKey);
+    if (position) {
+      // Reanimated shared values drive the measured category indicator.
+      // eslint-disable-next-line react-hooks/immutability
+      indicatorLeft.value = withSpring(position.left, { damping: 18, stiffness: 190 });
+      // eslint-disable-next-line react-hooks/immutability
+      indicatorWidth.value = withSpring(position.width, { damping: 18, stiffness: 190 });
+    }
+  }, [activeKey, indicatorLeft, indicatorWidth]);
+
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}>
+      <View style={styles.categoryRow}>
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.categoryIndicator, indicatorStyle]}
+        />
+        {tabs.map((category) => {
+          const key = category.id ?? 'all-categories';
+          const isActive = activeCategoryId === category.id;
+
+          return (
+            <SpringPressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: isActive }}
+              key={key}
+              onLayout={(event) => {
+                const { x, width } = event.nativeEvent.layout;
+                positions.current.set(key, { left: x, width });
+                if (key === activeKey) {
+                  // Reanimated shared values are updated from layout measurements.
+                  indicatorLeft.value = x;
+                  indicatorWidth.value = width;
+                }
+              }}
+              onPress={() => {
+                impactLight();
+                onSelect(category.id);
+              }}
+              style={[styles.categoryPill, isActive && styles.activeCategoryPill]}>
+              {category.imageUri && (
+                <Image
+                  accessibilityLabel={`${category.name} category image`}
+                  contentFit="cover"
+                  source={{ uri: category.imageUri }}
+                  style={styles.categoryPillImage}
+                />
+              )}
+              <Text style={[styles.categoryText, isActive && styles.activeCategoryText]}>
+                {category.name}
+              </Text>
+            </SpringPressable>
+          );
+        })}
+      </View>
+    </ScrollView>
+  );
+}
+
+function ProductGridSkeleton({
+  cardWidth,
+  palette,
+  styles,
+}: {
+  cardWidth: number;
+  palette: ReturnType<typeof useAppTheme>['palette'];
+  styles: StorefrontStyles;
+}) {
+  return (
+    <View style={styles.productGrid}>
+      {[0, 1, 2, 3].map((item) => (
+        <View key={item} style={[styles.skeletonProductCard, { width: cardWidth }]}>
+          <SkeletonPulse style={[styles.skeletonProductArt, { backgroundColor: palette.surfaceAlt }]} />
+          <View style={styles.skeletonProductInfo}>
+            <SkeletonPulse style={[styles.skeletonCategoryLine, { backgroundColor: palette.surfaceAlt }]} />
+            <SkeletonPulse style={[styles.skeletonProductName, { backgroundColor: palette.surfaceAlt }]} />
+            <SkeletonPulse style={[styles.skeletonProductDetail, { backgroundColor: palette.surfaceAlt }]} />
+            <View style={styles.skeletonBuyRow}>
+              <SkeletonPulse style={[styles.skeletonPrice, { backgroundColor: palette.surfaceAlt }]} />
+              <SkeletonPulse style={[styles.skeletonAdd, { backgroundColor: palette.surfaceAlt }]} />
+            </View>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function OrdersListSkeleton({
+  palette,
+  styles,
+}: {
+  palette: ReturnType<typeof useAppTheme>['palette'];
+  styles: StorefrontStyles;
+}) {
+  return (
+    <View style={styles.orderList}>
+      {[0, 1, 2].map((item) => (
+        <View key={item} style={styles.surfaceCard}>
+          <View style={styles.skeletonOrderHeader}>
+            <View style={styles.skeletonOrderCopy}>
+              <SkeletonPulse style={[styles.skeletonOrderTitle, { backgroundColor: palette.surfaceAlt }]} />
+              <SkeletonPulse style={[styles.skeletonOrderDate, { backgroundColor: palette.surfaceAlt }]} />
+            </View>
+            <SkeletonPulse style={[styles.skeletonOrderStatus, { backgroundColor: palette.surfaceAlt }]} />
+          </View>
+          <View style={styles.skeletonOrderLines}>
+            <SkeletonPulse style={[styles.skeletonOrderLine, { backgroundColor: palette.surfaceAlt }]} />
+            <SkeletonPulse style={[styles.skeletonOrderLine, { backgroundColor: palette.surfaceAlt }]} />
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -167,6 +349,8 @@ export function GrabitStorefront({
   signOutError,
 }: GrabitStorefrontProps) {
   const { user } = useAuth();
+  const { mode, palette, toggleTheme, themeError } = useAppTheme();
+  const styles = useMemo(() => createStorefrontStyles(palette), [palette]);
   const {
     categories,
     products,
@@ -199,6 +383,15 @@ export function GrabitStorefront({
   const [isValidatingVoucher, setIsValidatingVoucher] = useState(false);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<CatalogProduct | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<CatalogOrder | null>(null);
+  const [toast, setToast] = useState<{
+    id: number;
+    message: string;
+    variant: 'success' | 'error';
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
+  const toastSequence = useRef(0);
 
   const cartCount = Object.values(cart).reduce((total, quantity) => total + quantity, 0);
   const cartProductIds = Object.keys(cart).sort().join(',');
@@ -228,22 +421,46 @@ export function GrabitStorefront({
     return matchesCategory && matchesSearch;
   });
 
-  function updateQuantity(productId: string, delta: number) {
+  const showToast = useCallback((
+    message: string,
+    variant: 'success' | 'error' = 'success',
+    action?: { label: string; onPress: () => void },
+  ) => {
+    toastSequence.current += 1;
+    setToast({
+      id: toastSequence.current,
+      message,
+      variant,
+      ...(action ? { actionLabel: action.label, onAction: action.onPress } : {}),
+    });
+  }, []);
+
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  function updateQuantity(productId: string, delta: number): boolean {
     const product = products.find((item) => item.id === productId);
 
     if (!product) {
       setCheckoutError('This product is no longer available.');
-      return;
+      return false;
     }
 
     if (delta > 0 && (cart[productId] ?? 0) >= product.stock) {
       setCheckoutError(`Only ${product.stock} ${product.name} available.`);
-      return;
+      return false;
     }
 
     setCartQuantity(productId, (cart[productId] ?? 0) + delta);
     setVoucherQuote(null);
     setCheckoutError(null);
+    return true;
+  }
+
+  function handleAddToCart(productId: string) {
+    if (updateQuantity(productId, 1)) {
+      impactLight();
+      showToast('Added to cart.');
+    }
   }
 
   useEffect(() => {
@@ -288,7 +505,7 @@ export function GrabitStorefront({
     };
   }, [activeTab, cartProductIds, refreshCartProducts]);
 
-  async function handleRefresh() {
+  const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
       await Promise.all([
@@ -298,7 +515,7 @@ export function GrabitStorefront({
     } finally {
       setIsRefreshing(false);
     }
-  }
+  }, [activeCategoryId, activeTab, refreshCatalog, refreshOrders, searchQuery]);
 
   function toggleWishlist(productId: string) {
     setWishlistedIds((current) => {
@@ -331,6 +548,8 @@ export function GrabitStorefront({
         })),
       );
       setVoucherQuote(quote);
+      notifySuccess();
+      showToast('Voucher applied.');
     } catch (error) {
       setVoucherQuote(null);
       setVoucherError(error instanceof Error ? error.message : 'Unable to validate this code.');
@@ -365,6 +584,8 @@ export function GrabitStorefront({
       setVoucherError(null);
       setCheckoutError(null);
       setActiveTab('orders');
+      notifySuccess();
+      showToast('Order placed.');
     } catch (error) {
       setCheckoutError(error instanceof Error ? error.message : 'Unable to place this order.');
     } finally {
@@ -372,15 +593,101 @@ export function GrabitStorefront({
     }
   }
 
+  useEffect(() => {
+    if (checkoutError) {
+      showToast(checkoutError, 'error', {
+        label: 'Dismiss',
+        onPress: () => setCheckoutError(null),
+      });
+    } else if (voucherError) {
+      showToast(voucherError, 'error', {
+        label: 'Dismiss',
+        onPress: () => setVoucherError(null),
+      });
+    } else if (catalogError) {
+      showToast(catalogError, 'error', {
+        label: 'Retry',
+        onPress: () => void handleRefresh(),
+      });
+    } else if (signOutError) {
+      showToast(signOutError, 'error');
+    } else if (themeError) {
+      showToast(themeError, 'error');
+    }
+  }, [
+    catalogError,
+    checkoutError,
+    handleRefresh,
+    showToast,
+    signOutError,
+    themeError,
+    voucherError,
+  ]);
+
   return (
     <View style={styles.screen}>
       <View style={styles.topBar}>
+        <View style={styles.brandRow}>
+          <View style={styles.brandBlock}>
+            <Image
+              accessibilityLabel="GrabIt logo"
+              contentFit="contain"
+              source={require('../../assets/images/grabit-logo.png')}
+              style={styles.brandImage}
+            />
+            <View>
+              <Text style={styles.brandName}>GrabIt</Text>
+              <Text style={styles.brandSubtitle}>Local picks, delivered</Text>
+            </View>
+          </View>
+          <View style={styles.headerActions}>
+            <SpringPressable
+              accessibilityRole="button"
+              accessibilityLabel={`Switch to ${mode === 'light' ? 'dark' : 'light'} theme`}
+              onPress={() => {
+                impactLight();
+                toggleTheme();
+              }}
+              style={styles.headerIconButton}>
+              <SymbolView
+                name={{
+                  ios: mode === 'light' ? 'moon.fill' : 'sun.max.fill',
+                  android: mode === 'light' ? 'dark_mode' : 'light_mode',
+                  web: mode === 'light' ? 'dark_mode' : 'light_mode',
+                }}
+                size={18}
+                tintColor={palette.ink}
+              />
+            </SpringPressable>
+            <SpringPressable
+              accessibilityRole="button"
+              accessibilityLabel="Sign out"
+              disabled={isSigningOut}
+              onPress={onSignOut}
+              style={styles.signOutButton}>
+              {isSigningOut ? (
+                <ActivityIndicator size="small" color={palette.orange} />
+              ) : (
+                <SymbolView
+                  name={{
+                    ios: 'rectangle.portrait.and.arrow.right',
+                    android: 'logout',
+                    web: 'logout',
+                  }}
+                  size={18}
+                  tintColor={palette.ink}
+                />
+              )}
+              <Text style={styles.signOutText}>Sign out</Text>
+            </SpringPressable>
+          </View>
+        </View>
         <View style={styles.locationRow}>
           <View style={styles.pinBadge}>
             <SymbolView
               name={{ ios: 'mappin.and.ellipse', android: 'location_on', web: 'location_on' }}
-              size={19}
-              tintColor="#FF6B00"
+              size={18}
+              tintColor={palette.orange}
             />
           </View>
           <View style={styles.locationCopy}>
@@ -389,7 +696,7 @@ export function GrabitStorefront({
               accessibilityLabel="Delivery address"
               onChangeText={setAddress}
               placeholder="Add delivery address"
-              placeholderTextColor="#A39A92"
+              placeholderTextColor={palette.mutedSecondary}
               returnKeyType="done"
               selectTextOnFocus
               style={styles.addressInput}
@@ -397,27 +704,6 @@ export function GrabitStorefront({
             />
           </View>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Sign out"
-          disabled={isSigningOut}
-          onPress={onSignOut}
-          style={({ pressed }) => [styles.signOutButton, pressed && styles.pressed]}>
-          {isSigningOut ? (
-            <ActivityIndicator size="small" color="#FF6B00" />
-          ) : (
-            <SymbolView
-              name={{
-                ios: 'rectangle.portrait.and.arrow.right',
-                android: 'logout',
-                web: 'logout',
-              }}
-              size={19}
-              tintColor="#574D45"
-            />
-          )}
-          <Text style={styles.signOutText}>Sign out</Text>
-        </Pressable>
       </View>
 
       {activeTab === 'home' && (
@@ -426,13 +712,13 @@ export function GrabitStorefront({
             <SymbolView
               name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
               size={18}
-              tintColor="#938980"
+              tintColor={palette.muted}
             />
             <TextInput
               accessibilityLabel="Search GrabIt products"
               onChangeText={setSearchQuery}
               placeholder="Search GrabIt products..."
-              placeholderTextColor="#A39A92"
+              placeholderTextColor={palette.mutedSecondary}
               returnKeyType="search"
               style={styles.searchInput}
               value={searchQuery}
@@ -446,36 +732,11 @@ export function GrabitStorefront({
                 <SymbolView
                   name={{ ios: 'xmark', android: 'close', web: 'close' }}
                   size={15}
-                  tintColor="#756B63"
+                  tintColor={palette.muted}
                 />
               </Pressable>
             )}
           </View>
-        </View>
-      )}
-
-      {signOutError && (
-        <View accessibilityRole="alert" style={styles.errorAlert}>
-          <Text style={styles.errorText}>{signOutError}</Text>
-          <Pressable accessibilityRole="button" onPress={onSignOut}>
-            <Text style={styles.retryText}>Try again</Text>
-          </Pressable>
-        </View>
-      )}
-      {checkoutError && (
-        <View accessibilityRole="alert" style={styles.errorAlert}>
-          <Text style={styles.errorText}>{checkoutError}</Text>
-          <Pressable accessibilityRole="button" onPress={() => setCheckoutError(null)}>
-            <Text style={styles.retryText}>Dismiss</Text>
-          </Pressable>
-        </View>
-      )}
-      {catalogError && (
-        <View accessibilityRole="alert" style={styles.errorAlert}>
-          <Text style={styles.errorText}>{catalogError}</Text>
-          <Pressable accessibilityRole="button" onPress={() => void handleRefresh()}>
-            <Text style={styles.retryText}>Retry</Text>
-          </Pressable>
         </View>
       )}
 
@@ -486,7 +747,7 @@ export function GrabitStorefront({
           <RefreshControl
             onRefresh={() => void handleRefresh()}
             refreshing={isRefreshing || isCatalogLoading || (activeTab === 'orders' && isOrdersLoading)}
-            tintColor="#FF6B00"
+            tintColor={palette.orange}
           />
         }
         showsVerticalScrollIndicator={false}>
@@ -499,20 +760,20 @@ export function GrabitStorefront({
                 </View>
                 <Text style={styles.promoTitle}>Fast local delivery today</Text>
                 <Text style={styles.promoSubtitle}>Good finds from shops right around you.</Text>
-                <Pressable
+                <SpringPressable
                   accessibilityRole="button"
                   onPress={() => {
                     setActiveCategoryId(null);
                     setSearchQuery('');
                   }}
-                  style={({ pressed }) => [styles.promoButton, pressed && styles.pressed]}>
+                  style={styles.promoButton}>
                   <Text style={styles.promoButtonText}>Shop Now</Text>
                   <SymbolView
                     name={{ ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_right' }}
                     size={14}
-                    tintColor="#FFFFFF"
+                    tintColor={palette.white}
                   />
-                </Pressable>
+                </SpringPressable>
               </View>
               <View style={styles.promoArt}>
                 <View style={styles.promoSun} />
@@ -521,7 +782,7 @@ export function GrabitStorefront({
                   <SymbolView
                     name={{ ios: 'bolt.fill', android: 'bolt', web: 'bolt' }}
                     size={12}
-                    tintColor="#FFFFFF"
+                    tintColor={palette.white}
                   />
                   <Text style={styles.promoSpeedText}>TODAY</Text>
                 </View>
@@ -546,52 +807,26 @@ export function GrabitStorefront({
                   <SymbolView
                     name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
                     size={12}
-                    tintColor="#FF6B00"
+                    tintColor={palette.orange}
                   />
                 </Pressable>
               )}
             </View>
 
             {categories.length > 0 ? (
-              <ScrollView
-                contentContainerStyle={styles.categoryRow}
-                horizontal
-                showsHorizontalScrollIndicator={false}>
-                {[{ id: null, name: 'All', imageUri: null }, ...categories].map((category) => {
-                  const isActive = activeCategoryId === category.id;
-
-                  return (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isActive }}
-                      key={category.id ?? 'all-categories'}
-                      onPress={() => setActiveCategoryId(category.id)}
-                      style={({ pressed }) => [
-                        styles.categoryPill,
-                        isActive && styles.activeCategoryPill,
-                        pressed && styles.pressed,
-                      ]}>
-                        {category.imageUri && (
-                          <Image
-                            accessibilityLabel={`${category.name} category image`}
-                            contentFit="cover"
-                            source={{ uri: category.imageUri }}
-                            style={styles.categoryPillImage}
-                          />
-                        )}
-                      <Text style={[styles.categoryText, isActive && styles.activeCategoryText]}>
-                        {category.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+              <CategoryFilters
+                activeCategoryId={activeCategoryId}
+                categories={categories}
+                onSelect={setActiveCategoryId}
+                palette={palette}
+                styles={styles}
+              />
             ) : (
               <View style={styles.categoryEmptyNotice}>
                 <SymbolView
                   name={{ ios: 'square.grid.3x3', android: 'category', web: 'category' }}
                   size={16}
-                  tintColor="#D87536"
+                  tintColor={palette.orange}
                 />
                 <Text style={styles.categoryEmptyText}>
                   Categories will appear once added by Admin
@@ -617,21 +852,21 @@ export function GrabitStorefront({
             </View>
 
             {isCatalogLoading && products.length === 0 ? (
-              <View style={styles.ordersLoading}>
-                <ActivityIndicator color="#FF6B00" />
-                <Text style={styles.emptyCaption}>Loading products…</Text>
-              </View>
+              <ProductGridSkeleton cardWidth={productCardWidth} palette={palette} styles={styles} />
             ) : visibleProducts.length > 0 ? (
               <View style={styles.productGrid}>
-                {visibleProducts.map((product) => (
+                {visibleProducts.map((product, index) => (
                   <ProductCard
                     key={product.id}
                     product={product}
                     categoryName={categoryNameById.get(product.categoryId) ?? 'Uncategorized'}
+                    index={index}
                     width={productCardWidth}
                     quantity={cart[product.id] ?? 0}
                     isWishlisted={wishlistedIds.has(product.id)}
-                    onAdd={() => updateQuantity(product.id, 1)}
+                    palette={palette}
+                    styles={styles}
+                    onAdd={() => handleAddToCart(product.id)}
                     onToggleWishlist={() => toggleWishlist(product.id)}
                     onViewDetails={() => setSelectedProduct(product)}
                   />
@@ -666,7 +901,7 @@ export function GrabitStorefront({
               <SymbolView
                 name={{ ios: 'clock', android: 'schedule', web: 'schedule' }}
                 size={17}
-                tintColor="#A75C25"
+                tintColor={palette.orange}
               />
               <Text style={styles.deliveryNoteText}>
                 Thoughtful local picks, delivered to your door.
@@ -716,7 +951,7 @@ export function GrabitStorefront({
                             <SymbolView
                               name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
                               size={23}
-                              tintColor="#D87536"
+                              tintColor={palette.orange}
                             />
                           )}
                         </View>
@@ -728,6 +963,7 @@ export function GrabitStorefront({
                           </Text>
                         </View>
                         <QuantityControl
+                          styles={styles}
                           quantity={quantity}
                           onDecrease={() => updateQuantity(product.id, -1)}
                           onIncrease={() => updateQuantity(product.id, 1)}
@@ -744,11 +980,16 @@ export function GrabitStorefront({
                       const isSelected = paymentMethod === method;
 
                       return (
-                        <Pressable
+                        <SpringPressable
                           accessibilityRole="radio"
                           accessibilityState={{ checked: isSelected }}
                           key={method}
-                          onPress={() => setPaymentMethod(method)}
+                          onPress={() => {
+                            if (!isSelected) {
+                              impactLight();
+                              setPaymentMethod(method);
+                            }
+                          }}
                           style={[styles.paymentOption, isSelected && styles.selectedPaymentOption]}>
                           <View style={[styles.radio, isSelected && styles.radioSelected]}>
                             {isSelected && <View style={styles.radioDot} />}
@@ -762,7 +1003,7 @@ export function GrabitStorefront({
                           <Text style={styles.paymentMark}>
                             {method === 'GCash' ? 'G' : '₱'}
                           </Text>
-                        </Pressable>
+                        </SpringPressable>
                       );
                     })}
                   </View>
@@ -782,11 +1023,11 @@ export function GrabitStorefront({
                         setVoucherError(null);
                       }}
                       placeholder="Enter code"
-                      placeholderTextColor="#A39A92"
+                      placeholderTextColor={palette.mutedSecondary}
                       style={styles.voucherInput}
                       value={voucherCode}
                     />
-                    <Pressable
+                    <SpringPressable
                       accessibilityRole="button"
                       disabled={isValidatingVoucher || cartItems.length === 0}
                       onPress={() => {
@@ -796,25 +1037,19 @@ export function GrabitStorefront({
                           void validatePromoCode();
                         }
                       }}
-                      style={({ pressed }) => [
+                      style={[
                         styles.voucherButton,
                         (isValidatingVoucher || cartItems.length === 0) && styles.disabledButton,
-                        pressed && styles.pressed,
                       ]}>
                       {isValidatingVoucher ? (
-                        <ActivityIndicator size="small" color="#FF6B00" />
+                        <ActivityIndicator size="small" color={palette.orange} />
                       ) : (
                         <Text style={styles.voucherButtonText}>
                           {voucherQuote ? 'Remove' : 'Apply'}
                         </Text>
                       )}
-                    </Pressable>
+                    </SpringPressable>
                   </View>
-                  {voucherError && (
-                    <Text accessibilityRole="alert" style={styles.voucherError}>
-                      {voucherError}
-                    </Text>
-                  )}
                   {voucherQuote && (
                     <Text style={styles.voucherSuccess}>
                       {voucherQuote.name} applied · Save {formatPrice(voucherQuote.discountAmount)}
@@ -843,24 +1078,24 @@ export function GrabitStorefront({
                     <Text style={styles.totalLabel}>Total</Text>
                     <Text style={styles.totalValue}>{formatPrice(total)}</Text>
                   </View>
-                  <Pressable
+                  <SpringPressable
                     accessibilityRole="button"
                     disabled={isSubmittingOrder}
                     onPress={() => void placeOrder()}
-                    style={({ pressed }) => [styles.checkoutButton, pressed && styles.pressed]}>
+                    style={styles.checkoutButton}>
                     {isSubmittingOrder ? (
-                      <ActivityIndicator color="#FFFFFF" />
+                      <ActivityIndicator color={palette.white} />
                     ) : (
                       <>
                         <Text style={styles.checkoutButtonText}>Place Order</Text>
                         <SymbolView
                           name={{ ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_right' }}
                           size={16}
-                          tintColor="#FFFFFF"
+                          tintColor={palette.white}
                         />
                       </>
                     )}
-                  </Pressable>
+                  </SpringPressable>
                   <Text style={styles.checkoutNote}>
                     Delivery fee and order totals are confirmed securely by GrabIt.
                   </Text>
@@ -877,10 +1112,7 @@ export function GrabitStorefront({
               <Text style={styles.pageSubtitle}>All your local finds, in one place.</Text>
             </View>
             {orders.length === 0 && isOrdersLoading ? (
-              <View style={styles.ordersLoading}>
-                <ActivityIndicator color="#FF6B00" />
-                <Text style={styles.emptyCaption}>Loading your orders…</Text>
-              </View>
+              <OrdersListSkeleton palette={palette} styles={styles} />
             ) : orders.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyEmoji}>📦</Text>
@@ -895,8 +1127,15 @@ export function GrabitStorefront({
               </View>
             ) : (
               <View style={styles.orderList}>
-                {orders.map((order) => (
-                  <View key={order.id} style={styles.surfaceCard}>
+                {orders.map((order, index) => (
+                  <Animated.View
+                    entering={FadeInDown.delay(index * 55).duration(360)}
+                    key={order.id}>
+                  <SpringPressable
+                    accessibilityLabel={`View order ${order.id}`}
+                    accessibilityRole="button"
+                    onPress={() => setSelectedOrder(order)}
+                    style={styles.surfaceCard}>
                     <View style={styles.orderHeader}>
                       <View>
                         <Text style={styles.orderId}>Order {order.id}</Text>
@@ -975,7 +1214,8 @@ export function GrabitStorefront({
                       </View>
                     )}
                     <Text style={styles.orderLocalNote}>Status refreshes automatically.</Text>
-                  </View>
+                    </SpringPressable>
+                  </Animated.View>
                 ))}
               </View>
             )}
@@ -993,7 +1233,7 @@ export function GrabitStorefront({
                 <SymbolView
                   name={{ ios: 'person.fill', android: 'person', web: 'person' }}
                   size={27}
-                  tintColor="#FF6B00"
+                  tintColor={palette.orange}
                 />
               </View>
               <View style={styles.profileCopy}>
@@ -1003,7 +1243,7 @@ export function GrabitStorefront({
               <SymbolView
                 name={{ ios: 'checkmark.seal.fill', android: 'verified', web: 'verified' }}
                 size={19}
-                tintColor="#43A66B"
+                tintColor={palette.green}
               />
             </View>
 
@@ -1014,7 +1254,7 @@ export function GrabitStorefront({
                   <SymbolView
                     name={{ ios: 'mappin.and.ellipse', android: 'location_on', web: 'location_on' }}
                     size={17}
-                    tintColor="#FF6B00"
+                    tintColor={palette.orange}
                   />
                 </View>
                 <Text style={styles.profileAddressText}>
@@ -1031,17 +1271,16 @@ export function GrabitStorefront({
                   You can sign back in whenever you are ready.
                 </Text>
               </View>
-              <Pressable
+              <SpringPressable
                 accessibilityRole="button"
                 disabled={isSigningOut}
                 onPress={onSignOut}
-                style={({ pressed }) => [
+                style={[
                   styles.profileSignOutButton,
-                  pressed && styles.pressed,
                   isSigningOut && styles.disabledButton,
                 ]}>
                 {isSigningOut ? (
-                  <ActivityIndicator size="small" color="#FF6B00" />
+                  <ActivityIndicator size="small" color={palette.orange} />
                 ) : (
                   <SymbolView
                     name={{
@@ -1050,30 +1289,27 @@ export function GrabitStorefront({
                       web: 'logout',
                     }}
                     size={16}
-                    tintColor="#FF6B00"
+                    tintColor={palette.orange}
                   />
                 )}
                 <Text style={styles.profileSignOutText}>Sign out</Text>
-              </Pressable>
+              </SpringPressable>
             </View>
           </View>
         )}
       </ScrollView>
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setSelectedProduct(null)}
-        transparent
+      <AnimatedBottomSheet
+        backdropColor={
+          mode === 'dark' ? 'rgba(0,0,0,0.68)' : 'rgba(25,22,18,0.42)'
+        }
+        onClose={() => setSelectedProduct(null)}
+        sheetWrapperStyle={styles.sheetWrapper}
         visible={selectedProduct !== null}>
-        <View style={styles.productDetailModalRoot}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close product details"
-            onPress={() => setSelectedProduct(null)}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.productDetailSheet}>
-            <Pressable
+          <ScrollView
+            contentContainerStyle={styles.productDetailContent}
+            style={styles.productDetailSheet}>
+            <SpringPressable
               accessibilityRole="button"
               accessibilityLabel="Close product details"
               onPress={() => setSelectedProduct(null)}
@@ -1081,9 +1317,9 @@ export function GrabitStorefront({
               <SymbolView
                 name={{ ios: 'xmark', android: 'close', web: 'close' }}
                 size={18}
-                tintColor="#574D45"
+                tintColor={palette.ink}
               />
-            </Pressable>
+            </SpringPressable>
             {selectedProduct?.imageUri ? (
               <Image
                 accessibilityLabel={`${selectedProduct.name} product image`}
@@ -1096,7 +1332,7 @@ export function GrabitStorefront({
                 <SymbolView
                   name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
                   size={44}
-                  tintColor="#D87536"
+                  tintColor={palette.orange}
                 />
               </View>
             )}
@@ -1123,7 +1359,7 @@ export function GrabitStorefront({
                   {selectedProduct?.stock ? `${selectedProduct.stock} in stock` : 'Out of stock'}
                 </Text>
               </View>
-              <Pressable
+              <SpringPressable
                 accessibilityRole="button"
                 disabled={
                   !selectedProduct ||
@@ -1132,31 +1368,123 @@ export function GrabitStorefront({
                 }
                 onPress={() => {
                   if (selectedProduct) {
-                    updateQuantity(selectedProduct.id, 1);
+                    handleAddToCart(selectedProduct.id);
                   }
                 }}
-                style={({ pressed }) => [
+                style={[
                   styles.productDetailAddButton,
                   (!selectedProduct ||
                     selectedProduct.stock === 0 ||
                     (selectedProduct !== null &&
                       (cart[selectedProduct.id] ?? 0) >= selectedProduct.stock)) &&
                     styles.disabledButton,
-                  pressed && styles.pressed,
                 ]}>
                 <Text style={styles.productDetailAddButtonText}>Add to cart</Text>
-              </Pressable>
+              </SpringPressable>
             </View>
+          </ScrollView>
+      </AnimatedBottomSheet>
+
+      <AnimatedBottomSheet
+        backdropColor={
+          mode === 'dark' ? 'rgba(0,0,0,0.68)' : 'rgba(25,22,18,0.42)'
+        }
+        onClose={() => setSelectedOrder(null)}
+        sheetWrapperStyle={styles.sheetWrapper}
+        visible={selectedOrder !== null}>
+        <ScrollView
+          contentContainerStyle={styles.orderDetailContent}
+          style={styles.orderDetailSheet}>
+          <View style={styles.sheetHeading}>
+            <View>
+              <Text style={styles.sheetEyebrow}>ORDER DETAILS</Text>
+              <Text style={styles.sheetTitle}>{selectedOrder?.id}</Text>
+            </View>
+            <SpringPressable
+              accessibilityRole="button"
+              accessibilityLabel="Close order details"
+              onPress={() => setSelectedOrder(null)}
+              style={styles.sheetCloseButton}>
+              <SymbolView
+                name={{ ios: 'xmark', android: 'close', web: 'close' }}
+                size={18}
+                tintColor={palette.muted}
+              />
+            </SpringPressable>
           </View>
-        </View>
-      </Modal>
+          <View style={styles.orderDetailStatus}>
+            <Text style={styles.orderDetailStatusLabel}>Current status</Text>
+            <Text style={styles.orderDetailStatusValue}>{selectedOrder?.status}</Text>
+          </View>
+          <Text style={styles.cardTitle}>Delivery address</Text>
+          <Text style={styles.orderDetailAddress}>{selectedOrder?.shippingAddress}</Text>
+          <Text style={styles.cardTitle}>Items</Text>
+          {selectedOrder?.items.map((item) => (
+            <View key={`${selectedOrder.id}-${item.productId}`} style={styles.orderItemRow}>
+              <Text style={styles.orderItemName}>
+                {item.quantity} × {item.productName}
+              </Text>
+              <Text style={styles.orderItemPrice}>
+                {formatPrice(item.unitPrice * item.quantity)}
+              </Text>
+            </View>
+          ))}
+          <View style={styles.divider} />
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>Subtotal</Text>
+            <Text style={styles.summaryValue}>
+              {formatPrice(selectedOrder?.subtotal ?? 0)}
+            </Text>
+          </View>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>Delivery fee</Text>
+            <Text style={styles.summaryValue}>
+              {formatPrice(selectedOrder?.deliveryFee ?? 0)}
+            </Text>
+          </View>
+          {!!selectedOrder?.discountAmount && (
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Discount</Text>
+              <Text style={styles.freeDelivery}>
+                −{formatPrice(selectedOrder.discountAmount)}
+              </Text>
+            </View>
+          )}
+          <View style={styles.summaryRow}>
+            <Text style={styles.totalLabel}>Total</Text>
+            <Text style={styles.totalValue}>{formatPrice(selectedOrder?.total ?? 0)}</Text>
+          </View>
+          <Text style={styles.orderDetailPayment}>
+            {selectedOrder?.paymentMethod} ·{' '}
+            {selectedOrder
+              ? new Date(selectedOrder.createdAt).toLocaleDateString('en-PH')
+              : ''}
+          </Text>
+        </ScrollView>
+      </AnimatedBottomSheet>
 
       <ShopTabBar activeTab={activeTab} cartCount={cartCount} onChangeTab={setActiveTab} />
+      {toast && (
+        <ToastBanner
+          actionLabel={toast.actionLabel}
+          key={toast.id}
+          message={toast.message}
+          onAction={() => {
+            toast.onAction?.();
+            dismissToast();
+          }}
+          onDismiss={dismissToast}
+          palette={palette}
+          style={styles.floatingToast}
+          variant={toast.variant}
+        />
+      )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+function createStorefrontStyles(palette: AppThemePalette) {
+  const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: '#FAF6F2',
@@ -1165,20 +1493,61 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 940,
     alignSelf: 'center',
-    minHeight: 76,
+    gap: 7,
+    paddingTop: 6,
+    paddingBottom: 8,
+    backgroundColor: '#FAF6F2',
+  },
+  brandRow: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
     paddingHorizontal: 20,
-    paddingVertical: 10,
-    backgroundColor: '#FAF6F2',
   },
-  locationRow: {
+  brandBlock: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 9,
+  },
+  brandImage: {
+    width: 38,
+    height: 38,
+  },
+  brandName: {
+    color: '#302820',
+    fontSize: 17,
+    fontWeight: '900',
+  },
+  brandSubtitle: {
+    marginLeft: 2,
+    color: '#91867D',
+    fontSize: 10,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerIconButton: {
+    width: 42,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E9E0D8',
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+  },
+  locationRow: {
+    width: '100%',
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
+    paddingHorizontal: 20,
   },
   pinBadge: {
     width: 39,
@@ -1408,9 +1777,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   categoryRow: {
+    position: 'relative',
     flexDirection: 'row',
     gap: 8,
     paddingRight: 20,
+  },
+  categoryIndicator: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 20,
+    backgroundColor: '#FF6B00',
   },
   categoryEmptyNotice: {
     minHeight: 40,
@@ -1426,17 +1804,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   categoryPill: {
-    minHeight: 35,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     paddingHorizontal: 14,
     borderRadius: 20,
-    backgroundColor: '#F0EBE5',
+    backgroundColor: 'transparent',
   },
   activeCategoryPill: {
-    backgroundColor: '#FF6B00',
+    backgroundColor: 'transparent',
   },
   categoryPillImage: {
     width: 20,
@@ -1477,6 +1855,48 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     rowGap: 13,
+  },
+  skeletonProductCard: {
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#F0E9E2',
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+  },
+  skeletonProductArt: {
+    height: 145,
+    borderRadius: 0,
+  },
+  skeletonProductInfo: {
+    gap: 8,
+    padding: 11,
+  },
+  skeletonCategoryLine: {
+    width: 52,
+    height: 8,
+  },
+  skeletonProductName: {
+    width: '78%',
+    height: 12,
+  },
+  skeletonProductDetail: {
+    width: '52%',
+    height: 9,
+  },
+  skeletonBuyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  skeletonPrice: {
+    width: 55,
+    height: 13,
+  },
+  skeletonAdd: {
+    width: 32,
+    height: 32,
+    borderRadius: 12,
   },
   productCard: {
     overflow: 'hidden',
@@ -1581,10 +2001,12 @@ const styles = StyleSheet.create({
     color: '#2D261F',
     fontSize: 12,
     fontWeight: '900',
+    fontVariant: ['tabular-nums'],
   },
   originalPrice: {
     color: '#A8A099',
     fontSize: 9,
+    fontVariant: ['tabular-nums'],
     textDecorationLine: 'line-through',
   },
   addButton: {
@@ -1731,6 +2153,7 @@ const styles = StyleSheet.create({
     color: '#3E8A52',
     fontSize: 10,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   cartItem: {
     flexDirection: 'row',
@@ -1763,6 +2186,7 @@ const styles = StyleSheet.create({
   cartItemDetail: {
     color: '#978B80',
     fontSize: 10,
+    fontVariant: ['tabular-nums'],
   },
   cartItemShipping: {
     color: '#8A5A3D',
@@ -1773,6 +2197,7 @@ const styles = StyleSheet.create({
     color: '#332A23',
     fontSize: 11,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   quantityControl: {
     flexDirection: 'row',
@@ -1881,11 +2306,13 @@ const styles = StyleSheet.create({
     color: '#443A32',
     fontSize: 11,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   freeDelivery: {
     color: '#3F985A',
     fontSize: 10,
     fontWeight: '900',
+    fontVariant: ['tabular-nums'],
   },
   summaryDivider: {
     marginVertical: 8,
@@ -1899,6 +2326,7 @@ const styles = StyleSheet.create({
     color: '#302820',
     fontSize: 17,
     fontWeight: '900',
+    fontVariant: ['tabular-nums'],
   },
   checkoutButton: {
     minHeight: 48,
@@ -1923,6 +2351,35 @@ const styles = StyleSheet.create({
   },
   orderList: {
     gap: 12,
+  },
+  skeletonOrderHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  skeletonOrderCopy: {
+    gap: 7,
+  },
+  skeletonOrderTitle: {
+    width: 108,
+    height: 11,
+  },
+  skeletonOrderDate: {
+    width: 76,
+    height: 8,
+  },
+  skeletonOrderStatus: {
+    width: 82,
+    height: 26,
+    borderRadius: 14,
+  },
+  skeletonOrderLines: {
+    gap: 8,
+    marginTop: 15,
+  },
+  skeletonOrderLine: {
+    width: '86%',
+    height: 9,
   },
   orderHeader: {
     flexDirection: 'row',
@@ -2009,11 +2466,13 @@ const styles = StyleSheet.create({
   orderItemShipping: {
     color: '#8A5A3D',
     fontSize: 8,
+    fontVariant: ['tabular-nums'],
   },
   orderItemPrice: {
     color: '#51463D',
     fontSize: 10,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   orderFooter: {
     flexDirection: 'row',
@@ -2027,6 +2486,7 @@ const styles = StyleSheet.create({
     color: '#302820',
     fontSize: 13,
     fontWeight: '900',
+    fontVariant: ['tabular-nums'],
   },
   orderLocalNote: {
     marginTop: 9,
@@ -2130,17 +2590,31 @@ const styles = StyleSheet.create({
   disabledButton: {
     opacity: 0.6,
   },
-  productDetailModalRoot: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(25, 22, 18, 0.42)',
+  floatingToast: {
+    position: 'absolute',
+    top: 72,
+    left: 18,
+    right: 18,
+    zIndex: 20,
+    elevation: 10,
+  },
+  sheetWrapper: {
+    width: '100%',
+    maxWidth: 620,
+    alignSelf: 'center',
   },
   productDetailSheet: {
     maxHeight: '85%',
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    borderWidth: 1,
+    borderColor: '#E9E0D8',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     backgroundColor: '#FFFFFF',
+  },
+  productDetailContent: {
+    paddingBottom: 24,
   },
   productDetailClose: {
     position: 'absolute',
@@ -2199,6 +2673,7 @@ const styles = StyleSheet.create({
     color: '#302820',
     fontSize: 19,
     fontWeight: '900',
+    fontVariant: ['tabular-nums'],
   },
   productDetailAddButton: {
     minHeight: 44,
@@ -2213,4 +2688,162 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
-});
+  orderDetailSheet: {
+    maxHeight: '78%',
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    borderWidth: 1,
+    borderColor: '#E9E0D8',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    backgroundColor: '#FFFFFF',
+  },
+  orderDetailContent: {
+    gap: 12,
+    paddingBottom: 28,
+  },
+  sheetHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 3,
+  },
+  sheetEyebrow: {
+    color: '#91867D',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  sheetTitle: {
+    marginTop: 4,
+    color: '#302820',
+    fontSize: 21,
+    fontWeight: '900',
+  },
+  sheetCloseButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 14,
+    backgroundColor: '#F0EBE5',
+  },
+  orderDetailStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: '#FFF0E6',
+  },
+  orderDetailStatusLabel: {
+    color: '#91867D',
+    fontSize: 11,
+  },
+  orderDetailStatusValue: {
+    color: '#E85F00',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  orderDetailAddress: {
+    color: '#62584F',
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  orderDetailPayment: {
+    marginTop: 3,
+    color: '#91867D',
+    fontSize: 10,
+    textAlign: 'right',
+  },
+  });
+
+  // Map the storefront's legacy light-only colors onto the shared semantic palette.
+  const themedStyleValue = (value: unknown, property = ''): unknown => {
+    if (Array.isArray(value)) {
+      return value.map((item) => themedStyleValue(item, property));
+    }
+
+    if (value !== null && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [key, themedStyleValue(item, key)]),
+      );
+    }
+
+    if (typeof value !== 'string' || !property.toLowerCase().includes('color')) {
+      return value;
+    }
+
+    const color = value.toLowerCase();
+    if (color.startsWith('rgba(') || color.startsWith('transparent')) {
+      return value;
+    }
+    const isBorder = property.toLowerCase().includes('border');
+    const isBackground = property.toLowerCase().includes('background');
+    if (property.toLowerCase().includes('shadow')) {
+      return palette.shadow;
+    }
+    if (isBackground && color === '#faf6f2') {
+      return palette.background;
+    }
+    if (color === '#ffffff' || color === '#fff' || color === 'white') {
+      return isBackground ? palette.surface : isBorder ? palette.border : palette.white;
+    }
+
+    const rgb = color.match(/^#([0-9a-f]{6})$/);
+    if (!rgb) {
+      return value;
+    }
+
+    const red = parseInt(rgb[1].slice(0, 2), 16) / 255;
+    const green = parseInt(rgb[1].slice(2, 4), 16) / 255;
+    const blue = parseInt(rgb[1].slice(4, 6), 16) / 255;
+    const max = Math.max(red, green, blue);
+    const min = Math.min(red, green, blue);
+    const luminance = (max + min) / 2;
+    const saturation = max === min ? 0 : (max - min) / (1 - Math.abs(2 * luminance - 1));
+    const delta = max - min;
+    let hue = 0;
+    if (delta !== 0) {
+      if (max === red) {
+        hue = ((green - blue) / delta) % 6;
+      } else if (max === green) {
+        hue = (blue - red) / delta + 2;
+      } else {
+        hue = (red - green) / delta + 4;
+      }
+      hue = (hue * 60 + 360) % 360;
+    }
+
+    if (isBorder) {
+      return hue >= 15 && hue <= 50 && saturation > 0.12
+        ? palette.accentBorder
+        : palette.border;
+    }
+
+    const hasColorTint = delta > 0.14 || (isBackground && luminance > 0.7 && saturation > 0.12);
+    if (hasColorTint) {
+      if (hue >= 15 && hue <= 50) {
+        return isBackground && luminance > 0.7 ? palette.softOrange : palette.orange;
+      }
+      if (hue >= 75 && hue <= 165) {
+        return isBackground && luminance > 0.7 ? palette.successBg : palette.green;
+      }
+      if (hue >= 175 && hue <= 260) {
+        return isBackground && luminance > 0.7 ? palette.infoBg : palette.blue;
+      }
+      if (hue >= 345 || hue <= 15) {
+        return isBackground && luminance > 0.7 ? palette.dangerBg : palette.red;
+      }
+    }
+
+    if (isBackground) {
+      return luminance > 0.9 ? palette.surface : palette.surfaceAlt;
+    }
+    return luminance > 0.3 ? palette.muted : palette.ink;
+  };
+
+  return Object.fromEntries(
+    Object.entries(styles).map(([key, value]) => [key, themedStyleValue(value)]),
+  ) as typeof styles;
+}

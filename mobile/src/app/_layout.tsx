@@ -1,16 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
-import { Animated, Platform, StyleSheet, View, useColorScheme } from 'react-native';
+import { Animated, Platform, StyleSheet, View } from 'react-native';
 
 import { ErrorBanner } from '@/components/error-banner';
 import { LaunchScreen } from '@/components/launch-screen';
 import { Colors, SpacingTokens } from '@/constants/theme';
 import { CatalogProvider } from '@/hooks/use-catalog';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
+import { AppThemeProvider, useAppTheme } from '@/theme/app-theme';
 
 function RootStack() {
   const { isLoading, restoreError, restoreSession } = useAuth();
-  const colorScheme = useColorScheme();
+  const { mode, palette } = useAppTheme();
+  const navigationTheme = useMemo(() => {
+    const baseTheme = mode === 'dark' ? DarkTheme : DefaultTheme;
+    return {
+      ...baseTheme,
+      colors: {
+        ...baseTheme.colors,
+        primary: palette.orange,
+        background: palette.background,
+        card: palette.surface,
+        text: palette.ink,
+        border: palette.border,
+        notification: palette.red,
+      },
+    };
+  }, [mode, palette]);
   const [minimumLaunchTimeElapsed, setMinimumLaunchTimeElapsed] = useState(false);
   const [isLaunchScreenVisible, setIsLaunchScreenVisible] = useState(true);
   const [appOpacity] = useState(() => new Animated.Value(0));
@@ -47,15 +63,15 @@ function RootStack() {
       {!isLoading && (
         <Animated.View style={[styles.appContent, { opacity: appOpacity }]}>
           {restoreError ? (
-            <View style={styles.error}>
+            <View style={[styles.error, { backgroundColor: palette.background }]}>
               <ErrorBanner message={restoreError} onRetry={() => void restoreSession()} />
             </View>
           ) : (
-            <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+            <ThemeProvider value={navigationTheme}>
               <Stack
                 screenOptions={{
                   headerShown: false,
-                  contentStyle: StyleSheet.flatten(styles.stackContent),
+                  contentStyle: { backgroundColor: palette.background },
                 }}
               />
             </ThemeProvider>
@@ -75,11 +91,13 @@ function RootStack() {
 export default function RootLayout() {
   return (
     <View style={styles.root}>
-      <AuthProvider>
-        <CatalogProvider>
-          <RootStack />
-        </CatalogProvider>
-      </AuthProvider>
+      <AppThemeProvider>
+        <AuthProvider>
+          <CatalogProvider>
+            <RootStack />
+          </CatalogProvider>
+        </AuthProvider>
+      </AppThemeProvider>
     </View>
   );
 }
@@ -90,9 +108,6 @@ const styles = StyleSheet.create({
   },
   appContent: {
     flex: 1,
-  },
-  stackContent: {
-    backgroundColor: Colors.light.background,
   },
   error: {
     flex: 1,

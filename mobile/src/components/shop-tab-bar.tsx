@@ -1,5 +1,10 @@
 import { SymbolView } from 'expo-symbols';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+
+import { impactLight, SpringPressable } from '@/components/animated-ui';
+import { useAppTheme } from '@/theme/app-theme';
 
 export type ShopTab = 'home' | 'cart' | 'orders' | 'profile';
 
@@ -35,13 +40,49 @@ const tabs = [
 ] as const;
 
 export function ShopTabBar({ activeTab, cartCount, onChangeTab }: ShopTabBarProps) {
+  const { palette } = useAppTheme();
+  const [barWidth, setBarWidth] = useState(0);
+  const activeIndex = tabs.findIndex((tab) => tab.id === activeTab);
+  const indicatorX = useSharedValue(0);
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: indicatorX.value }],
+  }));
+  const tabWidth = Math.max(0, (barWidth - 20) / tabs.length);
+
+  useEffect(() => {
+    // Reanimated shared values are intentionally updated when the active tab changes.
+    // eslint-disable-next-line react-hooks/immutability
+    indicatorX.value = withSpring(
+      10 + activeIndex * tabWidth + (tabWidth - 28) / 2,
+      { damping: 18, stiffness: 190 },
+    );
+  }, [activeIndex, indicatorX, tabWidth]);
+
   return (
-    <View accessibilityRole="tablist" style={styles.container}>
+    <View
+      accessibilityRole="tablist"
+      onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
+      style={[
+        styles.container,
+        {
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          shadowColor: palette.shadow,
+        },
+      ]}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.indicator,
+          { backgroundColor: palette.orange },
+          indicatorStyle,
+        ]}
+      />
       {tabs.map((tab) => {
         const isActive = activeTab === tab.id;
 
         return (
-          <Pressable
+          <SpringPressable
             accessibilityRole="tab"
             accessibilityState={{ selected: isActive }}
             accessibilityLabel={
@@ -50,25 +91,33 @@ export function ShopTabBar({ activeTab, cartCount, onChangeTab }: ShopTabBarProp
                 : tab.label
             }
             key={tab.id}
-            onPress={() => onChangeTab(tab.id)}
-            style={({ pressed }) => [
-              styles.tab,
-              pressed && styles.pressed,
-            ]}>
+            onPress={() => {
+              if (!isActive) {
+                impactLight();
+                onChangeTab(tab.id);
+              }
+            }}
+            style={[styles.tab, isActive && { backgroundColor: palette.metricOrangeBg }]}>
             <View style={styles.iconWrap}>
               <SymbolView
                 name={{ ios: tab.iosIcon, android: tab.androidIcon, web: tab.webIcon }}
                 size={21}
-                tintColor={isActive ? '#FF6B00' : '#9A9189'}
+                tintColor={isActive ? palette.orange : palette.muted}
               />
               {tab.id === 'cart' && cartCount > 0 && (
-                <View style={styles.badge}>
+                <View
+                  style={[
+                    styles.badge,
+                    { backgroundColor: palette.orange, borderColor: palette.surface },
+                  ]}>
                   <Text style={styles.badgeText}>{cartCount > 99 ? '99+' : cartCount}</Text>
                 </View>
               )}
             </View>
-            <Text style={[styles.label, isActive && styles.activeLabel]}>{tab.label}</Text>
-          </Pressable>
+            <Text style={[styles.label, { color: isActive ? palette.orange : palette.muted }]}>
+              {tab.label}
+            </Text>
+          </SpringPressable>
         );
       })}
     </View>
@@ -87,12 +136,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingTop: 7,
     paddingBottom: 5,
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#ECE6E0',
     borderRadius: 22,
     marginBottom: 8,
-    shadowColor: '#302820',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.08,
     shadowRadius: 16,
@@ -105,9 +151,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 3,
     borderRadius: 14,
+    zIndex: 1,
   },
-  pressed: {
-    opacity: 0.72,
+  indicator: {
+    position: 'absolute',
+    left: 0,
+    bottom: 3,
+    width: 28,
+    height: 3,
+    borderRadius: 2,
   },
   iconWrap: {
     position: 'relative',
@@ -117,12 +169,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   label: {
-    color: '#918980',
     fontSize: 10,
     fontWeight: '600',
-  },
-  activeLabel: {
-    color: '#FF6B00',
   },
   badge: {
     position: 'absolute',
@@ -134,9 +182,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 3,
     borderRadius: 9,
-    backgroundColor: '#FF6B00',
     borderWidth: 1.5,
-    borderColor: '#FFFFFF',
   },
   badgeText: {
     color: '#FFFFFF',

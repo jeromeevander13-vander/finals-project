@@ -4,9 +4,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { GrabitStorefront } from '@/components/grabit-storefront';
 import { useAuth } from '@/hooks/use-auth';
+import { useAppTheme } from '@/theme/app-theme';
 
 export function CustomerShopScreen() {
   const { signOut } = useAuth();
+  const { palette } = useAppTheme();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
@@ -25,8 +27,8 @@ export function CustomerShopScreen() {
   }
 
   return (
-    <View style={styles.screenRoot}>
-      <SafeAreaView style={styles.safeArea}>
+    <View style={[styles.screenRoot, { backgroundColor: palette.background }]}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.background }]}>
         <GrabitStorefront
           isSigningOut={isSigningOut}
           onSignOut={() => void handleSignOut()}

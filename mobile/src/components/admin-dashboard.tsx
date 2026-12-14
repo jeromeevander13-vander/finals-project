@@ -1,26 +1,12 @@
 import { SymbolView } from 'expo-symbols';
 import type { AndroidSymbol, SFSymbol } from 'expo-symbols';
 import * as DocumentPicker from 'expo-document-picker';
-import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { PropsWithChildren } from 'react';
-import Animated, {
-  cancelAnimation,
-  FadeInDown,
-  FadeOutUp,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSpring,
-  withTiming,
-  runOnJS,
-} from 'react-native-reanimated';
+import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import {
   ActivityIndicator,
   Image,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -29,11 +15,18 @@ import {
   Text,
   TextInput,
   View,
-  Platform,
   useWindowDimensions,
 } from 'react-native';
-import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 
+import {
+  AnimatedBottomSheet,
+  SpringPressable,
+  SkeletonPulse,
+  ToastBanner as SharedToastBanner,
+  impactLight as triggerLightHaptic,
+  notifySuccess as triggerSuccessHaptic,
+} from '@/components/animated-ui';
 import {
   adjustAdminProductStock,
   createAdminCategory,
@@ -59,9 +52,11 @@ import type {
   AdminRider,
 } from '@/api/admin';
 import type { AuthUser } from '@/hooks/use-auth';
+import type { AppThemeMode, AppThemePalette } from '@/theme/app-theme';
+import { formatCurrency, useAppTheme } from '@/theme/app-theme';
 
 type AdminSection = 'overview' | 'orders' | 'products';
-type AdminThemeMode = 'light' | 'dark';
+type AdminThemeMode = AppThemeMode;
 type AdminDashboardProps = {
   user: AuthUser;
   isSigningOut: boolean;
@@ -69,130 +64,7 @@ type AdminDashboardProps = {
   signOutError: string | null;
 };
 
-type AdminPalette = {
-  background: string;
-  surface: string;
-  surfaceAlt: string;
-  ink: string;
-  muted: string;
-  mutedSecondary: string;
-  border: string;
-  orange: string;
-  green: string;
-  blue: string;
-  red: string;
-  white: string;
-  softOrange: string;
-  successBg: string;
-  successText: string;
-  dangerBg: string;
-  dangerText: string;
-  infoBg: string;
-  infoText: string;
-  warningBg: string;
-  warningText: string;
-  shadow: string;
-  errorBorder: string;
-  errorBg: string;
-  errorText: string;
-  metricOrangeBg: string;
-  metricGreenBg: string;
-  metricBlueBg: string;
-  metricRedBg: string;
-  pendingBg: string;
-  pendingBorder: string;
-  pendingIconBg: string;
-  accentBorder: string;
-  accentSoft: string;
-  subtle: string;
-  handle: string;
-  selectedChipBg: string;
-  selectedChipText: string;
-};
-
-const lightPalette: AdminPalette = {
-  background: '#F6F5F1',
-  surface: '#FFFFFF',
-  surfaceAlt: '#ECEAE4',
-  ink: '#29251F',
-  muted: '#8B837A',
-  mutedSecondary: '#A09A92',
-  border: '#EAE6DF',
-  orange: '#E96B2C',
-  green: '#2A8A57',
-  blue: '#4C75B9',
-  red: '#C34C3D',
-  white: '#FFFFFF',
-  softOrange: '#FFF0E6',
-  successBg: '#E8F5EC',
-  successText: '#267342',
-  dangerBg: '#FCEBE8',
-  dangerText: '#B84235',
-  infoBg: '#EAF2FF',
-  infoText: '#3562A8',
-  warningBg: '#FFF2E5',
-  warningText: '#B55A22',
-  shadow: '#3A332C',
-  errorBorder: '#F1C9C2',
-  errorBg: '#FFF2EF',
-  errorText: '#A53D30',
-  metricOrangeBg: '#FFF0E6',
-  metricGreenBg: '#E9F5ED',
-  metricBlueBg: '#EDF2FC',
-  metricRedBg: '#FCEDEB',
-  pendingBg: '#FFF8F0',
-  pendingBorder: '#F2E0CD',
-  pendingIconBg: '#FFEBDC',
-  accentBorder: '#F3D4C1',
-  accentSoft: '#FFF9F5',
-  subtle: '#B6AEA4',
-  handle: '#D8D2CA',
-  selectedChipBg: '#29251F',
-  selectedChipText: '#FFFFFF',
-};
-
-const darkPalette: AdminPalette = {
-  background: '#111512',
-  surface: '#1B211D',
-  surfaceAlt: '#252C27',
-  ink: '#F1F4EF',
-  muted: '#A5AEA7',
-  mutedSecondary: '#818B83',
-  border: '#343D36',
-  orange: '#F18349',
-  green: '#62C184',
-  blue: '#81A9F2',
-  red: '#F08073',
-  white: '#FFFFFF',
-  softOrange: '#38271D',
-  successBg: '#1E3526',
-  successText: '#8AD49F',
-  dangerBg: '#3A2523',
-  dangerText: '#F09084',
-  infoBg: '#202F43',
-  infoText: '#9ABCF7',
-  warningBg: '#3B2A1D',
-  warningText: '#F5B079',
-  shadow: '#000000',
-  errorBorder: '#62413B',
-  errorBg: '#342321',
-  errorText: '#F3A69B',
-  metricOrangeBg: '#38271D',
-  metricGreenBg: '#1E3526',
-  metricBlueBg: '#202F43',
-  metricRedBg: '#3A2523',
-  pendingBg: '#2A241F',
-  pendingBorder: '#51402F',
-  pendingIconBg: '#3B2A20',
-  accentBorder: '#60412F',
-  accentSoft: '#30251F',
-  subtle: '#667067',
-  handle: '#485149',
-  selectedChipBg: '#E96B2C',
-  selectedChipText: '#FFFFFF',
-};
-
-const themeStorageKey = '@grabit/admin-theme';
+type AdminPalette = AppThemePalette;
 
 type AdminThemeContextValue = {
   mode: AdminThemeMode;
@@ -321,17 +193,6 @@ async function pickAdminImage(source: 'photos' | 'files'): Promise<SelectedAdmin
   });
 }
 
-function formatCurrency(value: number | string | null): string {
-  if (value === null || !Number.isFinite(Number(value))) {
-    return '—';
-  }
-
-  return `₱${Number(value).toLocaleString('en-PH', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
-
 function formatDate(value: string): string {
   const date = new Date(value);
 
@@ -394,159 +255,6 @@ function Icon({
       size={size}
       tintColor={color ?? palette.ink}
     />
-  );
-}
-
-function triggerLightHaptic() {
-  if (Platform.OS !== 'web') {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch((feedbackError: unknown) => {
-      console.warn('Light haptic feedback failed.', feedbackError);
-    });
-  }
-}
-
-function triggerSuccessHaptic() {
-  if (Platform.OS !== 'web') {
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-      (feedbackError: unknown) => {
-        console.warn('Success haptic feedback failed.', feedbackError);
-      },
-    );
-  }
-}
-
-type SpringPressableProps = PropsWithChildren<{
-  accessibilityLabel?: PressableProps['accessibilityLabel'];
-  accessibilityRole?: PressableProps['accessibilityRole'];
-  accessibilityState?: PressableProps['accessibilityState'];
-  disabled?: boolean;
-  onPress?: () => void;
-  style?: StyleProp<ViewStyle>;
-}>;
-
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-
-function SpringPressable({
-  accessibilityLabel,
-  accessibilityRole,
-  accessibilityState,
-  children,
-  disabled,
-  onPress,
-  style,
-}: SpringPressableProps) {
-  const scale = useSharedValue(1);
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
-  return (
-    <AnimatedPressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole={accessibilityRole}
-      accessibilityState={accessibilityState}
-      disabled={disabled}
-      onPress={onPress}
-      onPressIn={() => {
-        // Reanimated shared values are intentionally updated by press handlers.
-        // eslint-disable-next-line react-hooks/immutability
-        scale.value = withSpring(0.97, { damping: 16, stiffness: 320 });
-      }}
-      onPressOut={() => {
-        // eslint-disable-next-line react-hooks/immutability
-        scale.value = withSpring(1, { damping: 14, stiffness: 280 });
-      }}
-      style={[style, animatedStyle]}>
-      {children}
-    </AnimatedPressable>
-  );
-}
-
-function AnimatedSheetModal({
-  children,
-  onClose,
-  styles,
-  visible,
-}: PropsWithChildren<{
-  onClose: () => void;
-  styles: ReturnType<typeof createStyles>;
-  visible: boolean;
-}>) {
-  const [isMounted, setIsMounted] = useState(visible);
-  const progress = useSharedValue(0);
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const sheetStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: [{ translateY: (1 - progress.value) * 420 }],
-  }));
-
-  useEffect(() => {
-    if (visible) {
-      // The modal must remain mounted until the exit animation completes.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIsMounted(true);
-      // eslint-disable-next-line react-hooks/immutability
-      progress.value = 0;
-      progress.value = withSpring(1, { damping: 23, stiffness: 190, mass: 0.9 });
-    } else {
-      progress.value = withTiming(0, { duration: 230 }, (finished) => {
-        if (finished) {
-          runOnJS(setIsMounted)(false);
-        }
-      });
-    }
-  }, [progress, visible]);
-
-  return (
-    <Modal
-      animationType="none"
-      onRequestClose={onClose}
-      transparent
-      visible={isMounted}>
-      <View style={styles.modalRoot}>
-        <Animated.View style={[styles.modalBackdrop, backdropStyle]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close dialog"
-            onPress={onClose}
-            style={StyleSheet.absoluteFill}
-          />
-        </Animated.View>
-        <Animated.View style={[styles.modalAnimatedSheet, sheetStyle]}>
-          {children}
-        </Animated.View>
-      </View>
-    </Modal>
-  );
-}
-
-function ToastBanner({ message, onDismiss }: { message: string; onDismiss: () => void }) {
-  const { palette, styles } = useAdminTheme();
-
-  useEffect(() => {
-    const timer = setTimeout(onDismiss, 3200);
-    return () => clearTimeout(timer);
-  }, [message, onDismiss]);
-
-  return (
-    <Animated.View
-      accessibilityRole="alert"
-      entering={FadeInDown.springify().damping(18).stiffness(170)}
-      exiting={FadeOutUp.duration(220)}
-      style={styles.toast}>
-      <View style={styles.toastIcon}>
-        <Icon ios="checkmark" android="check" color={palette.successText} size={16} />
-      </View>
-      <Text style={styles.toastText}>{message}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss notification"
-        hitSlop={8}
-        onPress={onDismiss}
-        style={styles.toastDismiss}>
-        <Icon ios="xmark" android="close" color={palette.muted} size={16} />
-      </Pressable>
-    </Animated.View>
   );
 }
 
@@ -719,17 +427,7 @@ function SectionTabs({
 
 function SkeletonBlock({ style }: { style?: StyleProp<ViewStyle> }) {
   const { styles } = useAdminTheme();
-  const opacity = useSharedValue(0.48);
-  const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
-
-  useEffect(() => {
-    // Reanimated shared values are intentionally animated from this effect.
-    // eslint-disable-next-line react-hooks/immutability
-    opacity.value = withRepeat(withTiming(0.9, { duration: 850 }), -1, true);
-    return () => cancelAnimation(opacity);
-  }, [opacity]);
-
-  return <Animated.View style={[styles.skeletonBlock, style, animatedStyle]} />;
+  return <SkeletonPulse style={[styles.skeletonBlock, style]} />;
 }
 
 function SkeletonListRows({ rows }: { rows: number }) {
@@ -873,62 +571,8 @@ export function AdminDashboard({
   onSignOut,
   signOutError,
 }: AdminDashboardProps) {
-  const [mode, setMode] = useState<AdminThemeMode>('light');
-  const [themeReady, setThemeReady] = useState(false);
-  const [themeError, setThemeError] = useState<string | null>(null);
-  const palette = mode === 'dark' ? darkPalette : lightPalette;
+  const { mode, palette, toggleTheme, themeError } = useAppTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
-  const toggleTheme = useCallback(() => {
-    setMode((current) => (current === 'light' ? 'dark' : 'light'));
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-
-    AsyncStorage.getItem(themeStorageKey)
-      .then((savedMode) => {
-        if (active && (savedMode === 'light' || savedMode === 'dark')) {
-          setMode(savedMode);
-        }
-      })
-      .catch((storageError: unknown) => {
-        if (active) {
-          setThemeError(`Could not load the saved theme: ${messageFrom(storageError)}`);
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setThemeReady(true);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!themeReady) {
-      return;
-    }
-
-    let active = true;
-    AsyncStorage.setItem(themeStorageKey, mode)
-      .then(() => {
-        if (active) {
-          setThemeError(null);
-        }
-      })
-      .catch((storageError: unknown) => {
-        if (active) {
-          setThemeError(`Could not save the theme preference: ${messageFrom(storageError)}`);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [mode, themeReady]);
 
   const themeContext = useMemo(
     () => ({ mode, palette, styles, toggleTheme, themeError }),
@@ -1506,7 +1150,13 @@ function AdminDashboardContent({
           </View>
         )}
         {successMessage && (
-          <ToastBanner key={successMessage} message={successMessage} onDismiss={dismissToast} />
+          <SharedToastBanner
+            key={successMessage}
+            message={successMessage}
+            onDismiss={dismissToast}
+            palette={palette}
+            style={styles.toast}
+          />
         )}
 
         <ScrollView
@@ -1577,9 +1227,10 @@ function AdminDashboardContent({
         </ScrollView>
       </View>
 
-      <AnimatedSheetModal
+      <AnimatedBottomSheet
         onClose={() => setActiveOrder(null)}
-        styles={styles}
+        rootStyle={styles.modalRoot}
+        sheetWrapperStyle={styles.modalAnimatedSheet}
         visible={activeOrder !== null}>
         <View style={styles.sheet}>
             <View style={styles.sheetHandle} />
@@ -1635,14 +1286,15 @@ function AdminDashboardContent({
               onPress={() => void saveOrderChanges()}
             />
         </View>
-      </AnimatedSheetModal>
+      </AnimatedBottomSheet>
 
-      <AnimatedSheetModal
+      <AnimatedBottomSheet
         onClose={() => {
           setIsProductModalVisible(false);
           setIsCategoryPickerOpen(false);
         }}
-        styles={styles}
+        rootStyle={styles.modalRoot}
+        sheetWrapperStyle={styles.modalAnimatedSheet}
         visible={isProductModalVisible}>
         <View style={styles.sheet}>
             <ScrollView
@@ -1847,11 +1499,12 @@ function AdminDashboardContent({
               />
             </ScrollView>
         </View>
-      </AnimatedSheetModal>
+      </AnimatedBottomSheet>
 
-      <AnimatedSheetModal
+      <AnimatedBottomSheet
         onClose={() => setStockProduct(null)}
-        styles={styles}
+        rootStyle={styles.modalRoot}
+        sheetWrapperStyle={styles.modalAnimatedSheet}
         visible={stockProduct !== null}>
         <View style={styles.sheet}>
             <View style={styles.sheetHandle} />
@@ -1919,11 +1572,12 @@ function AdminDashboardContent({
               onPress={() => void saveStockAdjustment()}
             />
         </View>
-      </AnimatedSheetModal>
+      </AnimatedBottomSheet>
 
-      <AnimatedSheetModal
+      <AnimatedBottomSheet
         onClose={() => setIsCategoryModalVisible(false)}
-        styles={styles}
+        rootStyle={styles.modalRoot}
+        sheetWrapperStyle={styles.modalAnimatedSheet}
         visible={isCategoryModalVisible}>
         <View style={styles.sheet}>
             <ScrollView
@@ -1978,7 +1632,7 @@ function AdminDashboardContent({
               />
             </ScrollView>
         </View>
-      </AnimatedSheetModal>
+      </AnimatedBottomSheet>
     </View>
   );
 }

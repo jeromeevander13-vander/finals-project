@@ -5,9 +5,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AdminDashboard } from '@/components/admin-dashboard';
 import { useAuth } from '@/hooks/use-auth';
+import { useAppTheme } from '@/theme/app-theme';
 
 export default function AdminScreen() {
   const { isAuthenticated, user, signOut } = useAuth();
+  const { palette } = useAppTheme();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
@@ -28,7 +30,7 @@ export default function AdminScreen() {
 
   if (!isAuthenticated) {
     return (
-      <View style={styles.screenRoot}>
+      <View style={[styles.screenRoot, { backgroundColor: palette.background }]}>
         <Redirect href="/login" />
       </View>
     );
@@ -36,15 +38,15 @@ export default function AdminScreen() {
 
   if (user?.role !== 'admin') {
     return (
-      <View style={styles.screenRoot}>
+      <View style={[styles.screenRoot, { backgroundColor: palette.background }]}>
         <Redirect href="/deliveries" />
       </View>
     );
   }
 
   return (
-    <View style={styles.screenRoot}>
-      <SafeAreaView style={styles.safeArea}>
+    <View style={[styles.screenRoot, { backgroundColor: palette.background }]}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.background }]}>
         <AdminDashboard
           user={user}
           isSigningOut={isSigningOut}
