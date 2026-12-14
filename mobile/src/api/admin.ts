@@ -118,6 +118,8 @@ export type AdminDashboardData = {
   low_stock_products: AdminProduct[];
 };
 
+export const ADMIN_PAGE_SIZE = 10;
+
 type DataResponse<T> = {
   data: T;
 };
@@ -151,16 +153,25 @@ export async function fetchAdminDashboard(): Promise<AdminDashboardData> {
 
 export async function fetchAdminOrders(
   status: AdminOrderFilter,
+  page = 1,
 ): Promise<PagedResponse<AdminOrder>> {
-  const query = new URLSearchParams({ status, per_page: '50' });
+  const query = new URLSearchParams({
+    status,
+    per_page: String(ADMIN_PAGE_SIZE),
+    page: String(page),
+  });
   return request<PagedResponse<AdminOrder>>(`/v1/admin/orders?${query.toString()}`);
 }
 
 export async function fetchAdminProducts(
   search = '',
   categoryId: number | null = null,
+  page = 1,
 ): Promise<PagedResponse<AdminProduct>> {
-  const query = new URLSearchParams({ per_page: '50' });
+  const query = new URLSearchParams({
+    per_page: String(ADMIN_PAGE_SIZE),
+    page: String(page),
+  });
 
   if (search.trim()) {
     query.set('search', search.trim());

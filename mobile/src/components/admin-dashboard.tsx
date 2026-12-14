@@ -29,6 +29,7 @@ import {
 } from '@/components/animated-ui';
 import {
   adjustAdminProductStock,
+  ADMIN_PAGE_SIZE,
   createAdminCategory,
   createAdminProduct,
   fetchAdminDashboard,
@@ -603,6 +604,16 @@ function AdminDashboardContent({
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [orderPagination, setOrderPagination] = useState({
+    currentPage: 1,
+    lastPage: 1,
+    total: 0,
+  });
+  const [productPagination, setProductPagination] = useState({
+    currentPage: 1,
+    lastPage: 1,
+    total: 0,
+  });
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [riders, setRiders] = useState<AdminRider[]>([]);
   const [orderFilter, setOrderFilter] = useState<AdminOrderFilter>('all');
@@ -657,11 +668,16 @@ function AdminDashboardContent({
     }
   }, []);
 
-  const loadOrders = useCallback(async (filter: AdminOrderFilter) => {
+  const loadOrders = useCallback(async (filter: AdminOrderFilter, page = 1) => {
     setOrdersLoading(true);
     try {
-      const response = await fetchAdminOrders(filter);
+      const response = await fetchAdminOrders(filter, page);
       setOrders(response.data);
+      setOrderPagination({
+        currentPage: response.meta?.current_page ?? page,
+        lastPage: response.meta?.last_page ?? 1,
+        total: response.meta?.total ?? response.data.length,
+      });
       setAnimationRevision((revision) => revision + 1);
     } catch (loadError) {
       setError(messageFrom(loadError));
@@ -670,11 +686,20 @@ function AdminDashboardContent({
     }
   }, []);
 
-  const loadProducts = useCallback(async (search: string, categoryId: number | null) => {
+  const loadProducts = useCallback(async (
+    search: string,
+    categoryId: number | null,
+    page = 1,
+  ) => {
     setProductsLoading(true);
     try {
-      const response = await fetchAdminProducts(search, categoryId);
+      const response = await fetchAdminProducts(search, categoryId, page);
       setProducts(response.data);
+      setProductPagination({
+        currentPage: response.meta?.current_page ?? page,
+        lastPage: response.meta?.last_page ?? 1,
+        total: response.meta?.total ?? response.data.length,
+      });
       setAnimationRevision((revision) => revision + 1);
     } catch (loadError) {
       setError(messageFrom(loadError));
@@ -726,11 +751,21 @@ function AdminDashboardContent({
       }
       if (ordersResult.status === 'fulfilled') {
         setOrders(ordersResult.value.data);
+        setOrderPagination({
+          currentPage: ordersResult.value.meta?.current_page ?? 1,
+          lastPage: ordersResult.value.meta?.last_page ?? 1,
+          total: ordersResult.value.meta?.total ?? ordersResult.value.data.length,
+        });
       } else {
         failures.push(messageFrom(ordersResult.reason));
       }
       if (productsResult.status === 'fulfilled') {
         setProducts(productsResult.value.data);
+        setProductPagination({
+          currentPage: productsResult.value.meta?.current_page ?? 1,
+          lastPage: productsResult.value.meta?.last_page ?? 1,
+          total: productsResult.value.meta?.total ?? productsResult.value.data.length,
+        });
       } else {
         failures.push(messageFrom(productsResult.reason));
       }
@@ -780,14 +815,54 @@ function AdminDashboardContent({
     return () => clearTimeout(timer);
   }, [loadProducts, productSearch, productCategoryId]);
 
+  const changeOrderFilter = useCallback((filter: AdminOrderFilter) => {
+    setOrderPagination((current) => ({ ...current, currentPage: 1 }));
+    setOrderFilter(filter);
+    if (filter === orderFilter && orderPagination.currentPage !== 1) {
+      void loadOrders(filter, 1);
+    }
+  }, [loadOrders, orderFilter, orderPagination.currentPage]);
+
+  const changeOrderPage = useCallback((page: number) => {
+    if (page < 1 || page > orderPagination.lastPage || page === orderPagination.currentPage) {
+      return;
+    }
+    triggerLightHaptic();
+    void loadOrders(orderFilter, page);
+  }, [loadOrders, orderFilter, orderPagination.currentPage, orderPagination.lastPage]);
+
+  const changeProductSearch = useCallback((search: string) => {
+    setProductPagination((current) => ({ ...current, currentPage: 1 }));
+    setProductSearch(search);
+    if (search === productSearch && productPagination.currentPage !== 1) {
+      void loadProducts(search, productCategoryId, 1);
+    }
+  }, [loadProducts, productCategoryId, productPagination.currentPage, productSearch]);
+
+  const changeProductCategory = useCallback((categoryId: number | null) => {
+    setProductPagination((current) => ({ ...current, currentPage: 1 }));
+    setProductCategoryId(categoryId);
+    if (categoryId === productCategoryId && productPagination.currentPage !== 1) {
+      void loadProducts(productSearch, categoryId, 1);
+    }
+  }, [loadProducts, productCategoryId, productPagination.currentPage, productSearch]);
+
+  const changeProductPage = useCallback((page: number) => {
+    if (page < 1 || page > productPagination.lastPage || page === productPagination.currentPage) {
+      return;
+    }
+    triggerLightHaptic();
+    void loadProducts(productSearch, productCategoryId, page);
+  }, [loadProducts, productCategoryId, productPagination.currentPage, productPagination.lastPage, productSearch]);
+
   const refreshAll = useCallback(async () => {
     setIsRefreshing(true);
     setError(null);
     try {
       await Promise.all([
         loadDashboard(),
-        loadOrders(orderFilter),
-        loadProducts(productSearch, productCategoryId),
+        loadOrders(orderFilter, orderPagination.currentPage),
+        loadProducts(productSearch, productCategoryId, productPagination.currentPage),
         loadCategories(),
         loadRiders(),
       ]);
@@ -801,7 +876,9 @@ function AdminDashboardContent({
     loadProducts,
     loadRiders,
     orderFilter,
+    orderPagination.currentPage,
     productCategoryId,
+    productPagination.currentPage,
     productSearch,
   ]);
 
@@ -831,7 +908,8 @@ function AdminDashboardContent({
       setActiveOrder(null);
       setSuccessMessage(riderWasChanged ? 'Rider assignment updated.' : 'Order status updated.');
       triggerSuccessHaptic();
-      await Promise.all([loadOrders(orderFilter), loadDashboard()]);
+      setOrderPagination((current) => ({ ...current, currentPage: 1 }));
+      await Promise.all([loadOrders(orderFilter, 1), loadDashboard()]);
     } catch (saveError) {
       setError(messageFrom(saveError));
     } finally {
@@ -901,7 +979,7 @@ function AdminDashboardContent({
       setSuccessMessage('Stock updated.');
       triggerSuccessHaptic();
       await Promise.all([
-        loadProducts(productSearch, productCategoryId),
+        loadProducts(productSearch, productCategoryId, productPagination.currentPage),
         loadDashboard(),
       ]);
     } catch (saveError) {
@@ -934,6 +1012,7 @@ function AdminDashboardContent({
         ...(imageUrl ? { image_url: imageUrl } : {}),
       });
       setCategories(await fetchAdminCategories());
+      setProductPagination((current) => ({ ...current, currentPage: 1 }));
       setProductCategoryId(createdCategory.id);
       setCategoryName('');
       setCategoryImageUrl('');
@@ -1031,10 +1110,11 @@ function AdminDashboardContent({
       setEditingProduct(null);
       setIsCategoryPickerOpen(false);
       setProductCategoryId(savedProduct.category_id);
+      setProductPagination((current) => ({ ...current, currentPage: 1 }));
       setSuccessMessage(editingProduct ? 'Product updated.' : 'Product added.');
       triggerSuccessHaptic();
       await Promise.all([
-        loadProducts(productSearch, savedProduct.category_id),
+        loadProducts(productSearch, savedProduct.category_id, 1),
         loadDashboard(),
       ]);
     } catch (saveError) {
@@ -1181,7 +1261,7 @@ function AdminDashboardContent({
               dashboard={dashboard}
               isLoading={!dashboard}
               onOpenOrders={() => {
-                setOrderFilter('pending');
+                changeOrderFilter('pending');
                 setSection('orders');
               }}
               onOpenProducts={() => setSection('products')}
@@ -1190,16 +1270,22 @@ function AdminDashboardContent({
           ) : section === 'orders' ? (
             <OrdersSection
               animationRevision={animationRevision}
+              currentPage={orderPagination.currentPage}
               filter={orderFilter}
+              lastPage={orderPagination.lastPage}
               loading={ordersLoading}
-              onFilterChange={setOrderFilter}
+              onFilterChange={changeOrderFilter}
               onManage={openOrder}
+              onPageChange={changeOrderPage}
               orders={orders}
+              totalCount={orderPagination.total}
             />
           ) : (
             <ProductsSection
               animationRevision={animationRevision}
               categories={categories}
+              currentPage={productPagination.currentPage}
+              lastPage={productPagination.lastPage}
               onAddCategory={() => {
                 setError(null);
                 setSuccessMessage(null);
@@ -1211,12 +1297,14 @@ function AdminDashboardContent({
               onAddProduct={() => openProductEditor()}
               loading={productsLoading}
               onAdjust={openStockAdjustment}
-              onCategoryChange={setProductCategoryId}
+              onCategoryChange={changeProductCategory}
               onEdit={openProductEditor}
-              onSearch={setProductSearch}
+              onPageChange={changeProductPage}
+              onSearch={changeProductSearch}
               products={products}
               selectedCategoryId={productCategoryId}
               search={productSearch}
+              totalCount={productPagination.total}
             />
           )}
           {lastUpdated && !isInitialLoading && (
@@ -1819,20 +1907,112 @@ function OverviewSection({
   );
 }
 
+function PaginationControls({
+  currentPage,
+  lastPage,
+  loading,
+  onPageChange,
+  totalCount,
+}: {
+  currentPage: number;
+  lastPage: number;
+  loading: boolean;
+  onPageChange: (page: number) => void;
+  totalCount: number;
+}) {
+  const { palette } = useAdminTheme();
+  if (lastPage <= 1 || totalCount === 0) {
+    return null;
+  }
+
+  const start = (currentPage - 1) * ADMIN_PAGE_SIZE + 1;
+  const end = Math.min(currentPage * ADMIN_PAGE_SIZE, totalCount);
+  const buttonStyle = {
+    width: 44,
+    height: 44,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 13,
+    backgroundColor: palette.surface,
+  };
+
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        marginTop: 2,
+      }}>
+      <Text style={{ color: palette.muted, fontSize: 11, fontVariant: ['tabular-nums'] }}>
+        {start}–{end} of {totalCount}
+      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <SpringPressable
+          accessibilityRole="button"
+          accessibilityLabel="Previous page"
+          disabled={loading || currentPage <= 1}
+          onPress={() => onPageChange(currentPage - 1)}
+          style={[
+            buttonStyle,
+            (loading || currentPage <= 1) && { backgroundColor: palette.surfaceAlt, opacity: 0.6 },
+          ]}>
+          <Icon
+            ios="chevron.left"
+            android="chevron_left"
+            color={currentPage <= 1 ? palette.muted : palette.ink}
+            size={17}
+          />
+        </SpringPressable>
+        <Text style={{ minWidth: 36, color: palette.ink, fontSize: 11, fontWeight: '700', textAlign: 'center' }}>
+          {currentPage}/{lastPage}
+        </Text>
+        <SpringPressable
+          accessibilityRole="button"
+          accessibilityLabel="Next page"
+          disabled={loading || currentPage >= lastPage}
+          onPress={() => onPageChange(currentPage + 1)}
+          style={[
+            buttonStyle,
+            (loading || currentPage >= lastPage) && { backgroundColor: palette.surfaceAlt, opacity: 0.6 },
+          ]}>
+          <Icon
+            ios="chevron.right"
+            android="chevron_right"
+            color={currentPage >= lastPage ? palette.muted : palette.ink}
+            size={17}
+          />
+        </SpringPressable>
+      </View>
+    </View>
+  );
+}
+
 function OrdersSection({
   animationRevision,
+  currentPage,
   filter,
+  lastPage,
   loading,
   onFilterChange,
   onManage,
+  onPageChange,
   orders,
+  totalCount,
 }: {
   animationRevision: number;
+  currentPage: number;
   filter: AdminOrderFilter;
+  lastPage: number;
   loading: boolean;
   onFilterChange: (filter: AdminOrderFilter) => void;
   onManage: (order: AdminOrder) => void;
+  onPageChange: (page: number) => void;
   orders: AdminOrder[];
+  totalCount: number;
 }) {
   const { palette, styles } = useAdminTheme();
   return (
@@ -1910,6 +2090,13 @@ function OrdersSection({
           title="No orders in this view"
         />
       )}
+      <PaginationControls
+        currentPage={currentPage}
+        lastPage={lastPage}
+        loading={loading}
+        onPageChange={onPageChange}
+        totalCount={totalCount}
+      />
     </View>
   );
 }
@@ -1917,29 +2104,37 @@ function OrdersSection({
 function ProductsSection({
   animationRevision,
   categories,
+  currentPage,
+  lastPage,
   loading,
   onAddCategory,
   onAddProduct,
   onAdjust,
   onCategoryChange,
   onEdit,
+  onPageChange,
   onSearch,
   products,
   selectedCategoryId,
   search,
+  totalCount,
 }: {
   animationRevision: number;
   categories: AdminCategory[];
+  currentPage: number;
+  lastPage: number;
   loading: boolean;
   onAddCategory: () => void;
   onAddProduct: () => void;
   onAdjust: (product: AdminProduct) => void;
   onCategoryChange: (categoryId: number | null) => void;
   onEdit: (product: AdminProduct) => void;
+  onPageChange: (page: number) => void;
   onSearch: (search: string) => void;
   products: AdminProduct[];
   selectedCategoryId: number | null;
   search: string;
+  totalCount: number;
 }) {
   const { palette, styles } = useAdminTheme();
   const lowStockCount = products.filter(
@@ -2033,11 +2228,11 @@ function ProductsSection({
       </ScrollView>
       <View style={styles.inventorySummary}>
         <Text style={styles.inventorySummaryText}>
-          {products.length} {products.length === 1 ? 'product' : 'products'}
+          {totalCount} {totalCount === 1 ? 'product' : 'products'}
         </Text>
         <View style={styles.inventorySummaryDot} />
         <Text style={lowStockCount > 0 ? styles.inventoryWarningText : styles.inventorySummaryText}>
-          {lowStockCount} low stock
+          {lowStockCount} low stock on this page
         </Text>
       </View>
       {products.length ? (
@@ -2101,6 +2296,13 @@ function ProductsSection({
           title={search ? 'No matching products' : 'No products found'}
         />
       )}
+      <PaginationControls
+        currentPage={currentPage}
+        lastPage={lastPage}
+        loading={loading}
+        onPageChange={onPageChange}
+        totalCount={totalCount}
+      />
     </View>
   );
 }
