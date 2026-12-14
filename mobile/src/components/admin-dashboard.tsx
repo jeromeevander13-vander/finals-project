@@ -1,5 +1,7 @@
 import { SymbolView } from 'expo-symbols';
 import type { AndroidSymbol, SFSymbol } from 'expo-symbols';
+import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -26,12 +28,14 @@ import {
   fetchAdminOrders,
   fetchAdminProducts,
   fetchAdminRiders,
+  uploadAdminImage,
   updateAdminOrder,
   updateAdminProduct,
 } from '@/api/admin';
 import type {
   AdminCategory,
   AdminDashboardData,
+  AdminImageFile,
   AdminOrder,
   AdminOrderFilter,
   AdminOrderStatus,
@@ -215,6 +219,93 @@ function messageFrom(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 }
 
+type SelectedAdminImage = AdminImageFile & { size?: number };
+
+function imageMimeType(name: string, mimeType?: string | null): string {
+  const normalizedType = mimeType === 'image/jpg' ? 'image/jpeg' : mimeType;
+  const typeByExtension: Record<string, string> = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+  };
+  const extension = name.split('.').pop()?.toLowerCase() ?? '';
+  const result = normalizedType?.startsWith('image/')
+    ? normalizedType
+    : typeByExtension[extension];
+  if (!result || !['image/jpeg', 'image/png', 'image/webp'].includes(result)) {
+    throw new Error('Choose a JPG, PNG, or WebP image.');
+  }
+  return result;
+}
+
+function selectedAdminImage(
+  asset: {
+    uri: string;
+    name: string;
+    mimeType?: string | null;
+    size?: number;
+    file?: File;
+  },
+): SelectedAdminImage {
+  if (asset.size !== undefined && asset.size > 5 * 1024 * 1024) {
+    throw new Error('Choose an image smaller than 5 MB.');
+  }
+  const type = imageMimeType(asset.name, asset.mimeType);
+  const extension = type === 'image/jpeg' ? 'jpg' : type.split('/')[1];
+  const nameWithoutExtension = asset.name.replace(/\.[^.]+$/, '');
+  const name = `${nameWithoutExtension.replace(/[^\w.-]/g, '_') || 'grabit-image'}.${extension}`;
+  return {
+    uri: asset.uri,
+    name,
+    type,
+    ...(asset.file ? { file: asset.file } : {}),
+    ...(asset.size !== undefined ? { size: asset.size } : {}),
+  };
+}
+
+async function pickAdminImage(source: 'photos' | 'files'): Promise<SelectedAdminImage | null> {
+  if (source === 'photos') {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+      legacy: true,
+    });
+    const asset = result.assets?.[0];
+    if (result.canceled || !asset) {
+      return null;
+    }
+
+    return selectedAdminImage({
+      uri: asset.uri,
+      name: asset.fileName ?? `grabit-image-${Date.now()}.jpg`,
+      mimeType: asset.mimeType ?? 'image/jpeg',
+      size: asset.fileSize,
+      file: asset.file,
+    });
+  }
+
+  const result = await DocumentPicker.getDocumentAsync({
+    type: 'image/*',
+    copyToCacheDirectory: true,
+    multiple: false,
+    base64: false,
+  });
+  const asset = result.assets?.[0];
+  if (result.canceled || !asset) {
+    return null;
+  }
+
+  return selectedAdminImage({
+    uri: asset.uri,
+    name: asset.name,
+    mimeType: asset.mimeType,
+    size: asset.size,
+    file: asset.file,
+  });
+}
+
 function formatCurrency(value: number | string | null): string {
   if (value === null || !Number.isFinite(Number(value))) {
     return '—';
@@ -288,6 +379,99 @@ function Icon({
       size={size}
       tintColor={color ?? palette.ink}
     />
+  );
+}
+
+function ImagePickerField({
+  label,
+  imageUri,
+  imageName,
+  palette,
+  disabled,
+  onChoosePhotos,
+  onChooseFiles,
+  onClear,
+}: {
+  label: string;
+  imageUri: string | null;
+  imageName: string | null;
+  palette: AdminPalette;
+  disabled: boolean;
+  onChoosePhotos: () => void;
+  onChooseFiles: () => void;
+  onClear: () => void;
+}) {
+  const pickerButton = (title: string, onPress: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        borderRadius: 9,
+        backgroundColor: palette.softOrange,
+        opacity: disabled ? 0.6 : 1,
+      }}>
+      <Text style={{ color: palette.orange, fontSize: 11, fontWeight: '700' }}>{title}</Text>
+    </Pressable>
+  );
+
+  return (
+    <View style={{ gap: 7, marginTop: 14 }}>
+      <Text style={{ color: palette.ink, fontSize: 12, fontWeight: '700' }}>{label}</Text>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          padding: 10,
+          borderWidth: 1,
+          borderColor: palette.border,
+          borderRadius: 14,
+          backgroundColor: palette.surface,
+        }}>
+        {imageUri ? (
+          <Image
+            accessibilityLabel={`${label} preview`}
+            resizeMode="cover"
+            source={{ uri: imageUri }}
+            style={{ width: 68, height: 68, borderRadius: 10, backgroundColor: palette.surfaceAlt }}
+          />
+        ) : (
+          <View
+            style={{
+              width: 68,
+              height: 68,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 10,
+              backgroundColor: palette.surfaceAlt,
+            }}>
+            <Icon ios="photo" android="image" color={palette.muted} size={22} />
+          </View>
+        )}
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text numberOfLines={1} style={{ color: palette.ink, fontSize: 11, fontWeight: '600' }}>
+            {imageName ?? (imageUri ? 'Current image' : 'No image selected')}
+          </Text>
+          <Text style={{ color: palette.muted, fontSize: 10 }}>JPG, PNG or WebP · Max 5 MB</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+            {pickerButton('Photos', onChoosePhotos)}
+            {pickerButton('Browse files', onChooseFiles)}
+            {imageUri && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={disabled}
+                onPress={onClear}
+                style={{ paddingHorizontal: 8, paddingVertical: 7 }}>
+                <Text style={{ color: palette.red, fontSize: 11, fontWeight: '700' }}>Remove</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      </View>
+    </View>
   );
 }
 
@@ -483,6 +667,7 @@ function AdminDashboardContent({
   const [isCategoryModalVisible, setIsCategoryModalVisible] = useState(false);
   const [categoryName, setCategoryName] = useState('');
   const [categoryImageUrl, setCategoryImageUrl] = useState('');
+  const [categoryImageFile, setCategoryImageFile] = useState<SelectedAdminImage | null>(null);
   const [isCreatingCategory, setIsCreatingCategory] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isProductModalVisible, setIsProductModalVisible] = useState(false);
@@ -496,6 +681,7 @@ function AdminDashboardContent({
   const [formStockQty, setFormStockQty] = useState('0');
   const [formLowStockThreshold, setFormLowStockThreshold] = useState('5');
   const [formImageUrl, setFormImageUrl] = useState('');
+  const [formImageFile, setFormImageFile] = useState<SelectedAdminImage | null>(null);
   const [formIsActive, setFormIsActive] = useState(true);
 
   const maxContentWidth = Math.min(viewportWidth, 900);
@@ -693,6 +879,32 @@ function AdminDashboardContent({
     setStockReason('');
   }
 
+  async function chooseCategoryImage(source: 'photos' | 'files') {
+    setError(null);
+    try {
+      const image = await pickAdminImage(source);
+      if (image) {
+        setCategoryImageFile(image);
+        setCategoryImageUrl('');
+      }
+    } catch (pickError) {
+      setError(messageFrom(pickError));
+    }
+  }
+
+  async function chooseProductImage(source: 'photos' | 'files') {
+    setError(null);
+    try {
+      const image = await pickAdminImage(source);
+      if (image) {
+        setFormImageFile(image);
+        setFormImageUrl('');
+      }
+    } catch (pickError) {
+      setError(messageFrom(pickError));
+    }
+  }
+
   async function saveStockAdjustment() {
     if (!stockProduct) {
       return;
@@ -740,14 +952,21 @@ function AdminDashboardContent({
     setError(null);
     setSuccessMessage(null);
     try {
+      let imageUrl = categoryImageUrl || undefined;
+      if (categoryImageFile) {
+        imageUrl = await uploadAdminImage(categoryImageFile);
+        setCategoryImageUrl(imageUrl);
+        setCategoryImageFile(null);
+      }
       const createdCategory = await createAdminCategory({
         name: trimmedName,
-        ...(categoryImageUrl.trim() ? { image_url: categoryImageUrl.trim() } : {}),
+        ...(imageUrl ? { image_url: imageUrl } : {}),
       });
       setCategories(await fetchAdminCategories());
       setProductCategoryId(createdCategory.id);
       setCategoryName('');
       setCategoryImageUrl('');
+      setCategoryImageFile(null);
       setIsCategoryModalVisible(false);
       setSuccessMessage(`${createdCategory.name} category added.`);
     } catch (createError) {
@@ -773,6 +992,7 @@ function AdminDashboardContent({
     setFormStockQty(String(product?.stock_qty ?? 0));
     setFormLowStockThreshold(String(product?.low_stock_threshold ?? 5));
     setFormImageUrl(product?.image_url ?? '');
+    setFormImageFile(null);
     setFormIsActive(product?.is_active ?? true);
     setIsCategoryPickerOpen(false);
     setIsProductModalVisible(true);
@@ -810,21 +1030,28 @@ function AdminDashboardContent({
       return;
     }
 
-    const input: AdminProductInput = {
-      category_id: formCategoryId,
-      name,
-      description: formProductDescription.trim() || null,
-      base_price: basePrice,
-      cost_price: costPrice,
-      stock_qty: stockQty,
-      low_stock_threshold: lowStockThreshold,
-      image_url: formImageUrl.trim() || null,
-      is_active: formIsActive,
-    };
-
     setIsSaving(true);
     setError(null);
     try {
+      let imageUrl = formImageUrl.trim() || null;
+      if (formImageFile) {
+        imageUrl = await uploadAdminImage(formImageFile);
+        setFormImageUrl(imageUrl);
+        setFormImageFile(null);
+      }
+
+      const input: AdminProductInput = {
+        category_id: formCategoryId,
+        name,
+        description: formProductDescription.trim() || null,
+        base_price: basePrice,
+        cost_price: costPrice,
+        stock_qty: stockQty,
+        low_stock_threshold: lowStockThreshold,
+        image_url: imageUrl,
+        is_active: formIsActive,
+      };
+
       const savedProduct = editingProduct
         ? await updateAdminProduct(editingProduct.id, input)
         : await createAdminProduct(input);
@@ -996,6 +1223,9 @@ function AdminDashboardContent({
               onAddCategory={() => {
                 setError(null);
                 setSuccessMessage(null);
+                setCategoryName('');
+                setCategoryImageUrl('');
+                setCategoryImageFile(null);
                 setIsCategoryModalVisible(true);
               }}
               onAddProduct={() => openProductEditor()}
@@ -1257,17 +1487,18 @@ function AdminDashboardContent({
                 style={styles.textInput}
                 value={formLowStockThreshold}
               />
-              <Text style={styles.formLabel}>Image URL (optional)</Text>
-              <TextInput
-                accessibilityLabel="Product image URL"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                onChangeText={setFormImageUrl}
-                placeholder="https://example.com/product.jpg"
-                placeholderTextColor={palette.muted}
-                style={styles.textInput}
-                value={formImageUrl}
+              <ImagePickerField
+                label="Product image (optional)"
+                imageUri={formImageFile?.uri ?? (formImageUrl || null)}
+                imageName={formImageFile?.name ?? (formImageUrl ? 'Current image' : null)}
+                palette={palette}
+                disabled={isSaving}
+                onChoosePhotos={() => void chooseProductImage('photos')}
+                onChooseFiles={() => void chooseProductImage('files')}
+                onClear={() => {
+                  setFormImageFile(null);
+                  setFormImageUrl('');
+                }}
               />
               <View style={styles.activeSettingRow}>
                 <View style={styles.activeSettingCopy}>
@@ -1423,18 +1654,24 @@ function AdminDashboardContent({
                 style={styles.textInput}
                 value={categoryName}
               />
-              <Text style={styles.formLabel}>Image URL (optional)</Text>
-              <TextInput
-                accessibilityLabel="Category image URL"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                onChangeText={setCategoryImageUrl}
-                placeholder="https://example.com/category.jpg"
-                placeholderTextColor={palette.muted}
-                style={styles.textInput}
-                value={categoryImageUrl}
+              <ImagePickerField
+                label="Category image (optional)"
+                imageUri={categoryImageFile?.uri ?? (categoryImageUrl || null)}
+                imageName={categoryImageFile?.name ?? (categoryImageUrl ? 'Uploaded image' : null)}
+                palette={palette}
+                disabled={isCreatingCategory}
+                onChoosePhotos={() => void chooseCategoryImage('photos')}
+                onChooseFiles={() => void chooseCategoryImage('files')}
+                onClear={() => {
+                  setCategoryImageFile(null);
+                  setCategoryImageUrl('');
+                }}
               />
+              {error && (
+                <View accessibilityRole="alert" style={styles.errorBanner}>
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              )}
               <ActionButton
                 disabled={isCreatingCategory}
                 label={isCreatingCategory ? 'Adding category…' : 'Add category'}

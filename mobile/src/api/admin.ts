@@ -1,4 +1,18 @@
+import { Platform } from 'react-native';
+
 import { apiClient, apiErrorMessage } from './http';
+
+type NativeUploadPart = { uri: string; name: string; type: string };
+type NativeFileFormData = {
+  append(key: string, value: NativeUploadPart): void;
+};
+
+export type AdminImageFile = {
+  uri: string;
+  name: string;
+  type: string;
+  file?: File;
+};
 
 export type AdminOrderStatus =
   | 'pending'
@@ -172,6 +186,47 @@ export async function createAdminCategory(input: {
     body: JSON.stringify(input),
   });
   return response.data;
+}
+
+export async function uploadAdminImage(image: AdminImageFile): Promise<string> {
+  try {
+    if (Platform.OS === 'web') {
+      let file: File;
+      if (image.file) {
+        file = image.file;
+      } else {
+        const response = await fetch(image.uri);
+        if (!response.ok) {
+          throw new Error('Unable to read the selected image.');
+        }
+        file = new File([await response.blob()], image.name, { type: image.type });
+      }
+
+      const formData = new globalThis.FormData();
+      formData.append('image', file, image.name);
+      const response = await apiClient.post<DataResponse<{ image_url: string }>>(
+        '/v1/admin/images',
+        formData,
+        { headers: { 'Content-Type': 'multipart/form-data' } },
+      );
+      return response.data.data.image_url;
+    }
+
+    const formData = new FormData();
+    (formData as FormData & NativeFileFormData).append('image', {
+      uri: image.uri,
+      name: image.name,
+      type: image.type,
+    });
+    const response = await apiClient.post<DataResponse<{ image_url: string }>>(
+      '/v1/admin/images',
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    return response.data.data.image_url;
+  } catch (error) {
+    throw new Error(apiErrorMessage(error, 'Image upload failed.'));
+  }
 }
 
 export async function createAdminProduct(input: AdminProductInput): Promise<AdminProduct> {

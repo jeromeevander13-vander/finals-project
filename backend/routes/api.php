@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AdminCategoryController;
 use App\Http\Controllers\Api\AdminDashboardController;
 use App\Http\Controllers\Api\AdminInventoryController;
+use App\Http\Controllers\Api\AdminImageController;
 use App\Http\Controllers\Api\AdminOrderController;
 use App\Http\Controllers\Api\AdminRiderController;
 use App\Http\Controllers\Api\AuthController;
@@ -67,6 +68,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/orders', [AdminOrderController::class, 'index']);
             Route::patch('/orders/{id}', [AdminOrderController::class, 'update'])->whereNumber('id');
             Route::get('/products', [AdminInventoryController::class, 'index']);
+            Route::post('/images', [AdminImageController::class, 'store']);
             Route::post('/products', [AdminInventoryController::class, 'store']);
             Route::put('/products/{id}', [AdminInventoryController::class, 'update'])->whereNumber('id');
             Route::patch('/products/{id}/stock', [AdminInventoryController::class, 'adjust'])
