@@ -1,9 +1,22 @@
 import { SymbolView } from 'expo-symbols';
 import type { AndroidSymbol, SFSymbol } from 'expo-symbols';
 import * as DocumentPicker from 'expo-document-picker';
+import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import Animated, {
+  cancelAnimation,
+  FadeInDown,
+  FadeOutUp,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSpring,
+  withTiming,
+  runOnJS,
+} from 'react-native-reanimated';
 import {
   ActivityIndicator,
   Image,
@@ -16,8 +29,10 @@ import {
   Text,
   TextInput,
   View,
+  Platform,
   useWindowDimensions,
 } from 'react-native';
+import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
 
 import {
   adjustAdminProductStock,
@@ -382,6 +397,159 @@ function Icon({
   );
 }
 
+function triggerLightHaptic() {
+  if (Platform.OS !== 'web') {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch((feedbackError: unknown) => {
+      console.warn('Light haptic feedback failed.', feedbackError);
+    });
+  }
+}
+
+function triggerSuccessHaptic() {
+  if (Platform.OS !== 'web') {
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+      (feedbackError: unknown) => {
+        console.warn('Success haptic feedback failed.', feedbackError);
+      },
+    );
+  }
+}
+
+type SpringPressableProps = PropsWithChildren<{
+  accessibilityLabel?: PressableProps['accessibilityLabel'];
+  accessibilityRole?: PressableProps['accessibilityRole'];
+  accessibilityState?: PressableProps['accessibilityState'];
+  disabled?: boolean;
+  onPress?: () => void;
+  style?: StyleProp<ViewStyle>;
+}>;
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+function SpringPressable({
+  accessibilityLabel,
+  accessibilityRole,
+  accessibilityState,
+  children,
+  disabled,
+  onPress,
+  style,
+}: SpringPressableProps) {
+  const scale = useSharedValue(1);
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  return (
+    <AnimatedPressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole={accessibilityRole}
+      accessibilityState={accessibilityState}
+      disabled={disabled}
+      onPress={onPress}
+      onPressIn={() => {
+        // Reanimated shared values are intentionally updated by press handlers.
+        // eslint-disable-next-line react-hooks/immutability
+        scale.value = withSpring(0.97, { damping: 16, stiffness: 320 });
+      }}
+      onPressOut={() => {
+        // eslint-disable-next-line react-hooks/immutability
+        scale.value = withSpring(1, { damping: 14, stiffness: 280 });
+      }}
+      style={[style, animatedStyle]}>
+      {children}
+    </AnimatedPressable>
+  );
+}
+
+function AnimatedSheetModal({
+  children,
+  onClose,
+  styles,
+  visible,
+}: PropsWithChildren<{
+  onClose: () => void;
+  styles: ReturnType<typeof createStyles>;
+  visible: boolean;
+}>) {
+  const [isMounted, setIsMounted] = useState(visible);
+  const progress = useSharedValue(0);
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
+  const sheetStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ translateY: (1 - progress.value) * 420 }],
+  }));
+
+  useEffect(() => {
+    if (visible) {
+      // The modal must remain mounted until the exit animation completes.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIsMounted(true);
+      // eslint-disable-next-line react-hooks/immutability
+      progress.value = 0;
+      progress.value = withSpring(1, { damping: 23, stiffness: 190, mass: 0.9 });
+    } else {
+      progress.value = withTiming(0, { duration: 230 }, (finished) => {
+        if (finished) {
+          runOnJS(setIsMounted)(false);
+        }
+      });
+    }
+  }, [progress, visible]);
+
+  return (
+    <Modal
+      animationType="none"
+      onRequestClose={onClose}
+      transparent
+      visible={isMounted}>
+      <View style={styles.modalRoot}>
+        <Animated.View style={[styles.modalBackdrop, backdropStyle]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close dialog"
+            onPress={onClose}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
+        <Animated.View style={[styles.modalAnimatedSheet, sheetStyle]}>
+          {children}
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+function ToastBanner({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  const { palette, styles } = useAdminTheme();
+
+  useEffect(() => {
+    const timer = setTimeout(onDismiss, 3200);
+    return () => clearTimeout(timer);
+  }, [message, onDismiss]);
+
+  return (
+    <Animated.View
+      accessibilityRole="alert"
+      entering={FadeInDown.springify().damping(18).stiffness(170)}
+      exiting={FadeOutUp.duration(220)}
+      style={styles.toast}>
+      <View style={styles.toastIcon}>
+        <Icon ios="checkmark" android="check" color={palette.successText} size={16} />
+      </View>
+      <Text style={styles.toastText}>{message}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss notification"
+        hitSlop={8}
+        onPress={onDismiss}
+        style={styles.toastDismiss}>
+        <Icon ios="xmark" android="close" color={palette.muted} size={16} />
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 function ImagePickerField({
   label,
   imageUri,
@@ -408,7 +576,9 @@ function ImagePickerField({
       onPress={onPress}
       style={{
         paddingHorizontal: 10,
-        paddingVertical: 7,
+        minHeight: 44,
+        alignItems: 'center',
+        justifyContent: 'center',
         borderRadius: 9,
         backgroundColor: palette.softOrange,
         opacity: disabled ? 0.6 : 1,
@@ -464,7 +634,12 @@ function ImagePickerField({
                 accessibilityRole="button"
                 disabled={disabled}
                 onPress={onClear}
-                style={{ paddingHorizontal: 8, paddingVertical: 7 }}>
+                style={{
+                  minHeight: 44,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 8,
+                }}>
                 <Text style={{ color: palette.red, fontSize: 11, fontWeight: '700' }}>Remove</Text>
               </Pressable>
             )}
@@ -488,16 +663,47 @@ function SectionTabs({
     { label: 'Orders', value: 'orders' },
     { label: 'Products', value: 'products' },
   ];
+  const tabWidth = useSharedValue(0);
+  const indicatorOffset = useSharedValue(4);
+  const selectedIndex = Math.max(0, sections.findIndex((section) => section.value === selected));
+  const indicatorStyle = useAnimatedStyle(() => ({
+    width: tabWidth.value,
+    transform: [{ translateX: indicatorOffset.value }],
+  }));
+
+  useEffect(() => {
+    if (tabWidth.value > 0) {
+      // Reanimated shared values drive the selected tab indicator.
+      // eslint-disable-next-line react-hooks/immutability
+      indicatorOffset.value = withSpring(4 + selectedIndex * (tabWidth.value + 4), {
+        damping: 18,
+        stiffness: 180,
+      });
+    }
+  }, [indicatorOffset, selectedIndex, tabWidth]);
 
   return (
-    <View accessibilityRole="tablist" style={styles.sectionTabs}>
+    <View
+      accessibilityRole="tablist"
+      onLayout={(event) => {
+        const width = Math.max(0, (event.nativeEvent.layout.width - 16) / sections.length);
+        // eslint-disable-next-line react-hooks/immutability
+        tabWidth.value = width;
+        // eslint-disable-next-line react-hooks/immutability
+        indicatorOffset.value = 4 + selectedIndex * (width + 4);
+      }}
+      style={styles.sectionTabs}>
+      <Animated.View pointerEvents="none" style={[styles.sectionIndicator, indicatorStyle]} />
       {sections.map((section) => (
-        <Pressable
+        <SpringPressable
           accessibilityRole="tab"
           accessibilityState={{ selected: selected === section.value }}
           key={section.value}
-          onPress={() => onChange(section.value)}
-          style={[styles.sectionTab, selected === section.value && styles.sectionTabSelected]}>
+          onPress={() => {
+            triggerLightHaptic();
+            onChange(section.value);
+          }}
+          style={styles.sectionTab}>
           <Text
             style={[
               styles.sectionTabText,
@@ -505,8 +711,106 @@ function SectionTabs({
             ]}>
             {section.label}
           </Text>
-        </Pressable>
+        </SpringPressable>
       ))}
+    </View>
+  );
+}
+
+function SkeletonBlock({ style }: { style?: StyleProp<ViewStyle> }) {
+  const { styles } = useAdminTheme();
+  const opacity = useSharedValue(0.48);
+  const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
+
+  useEffect(() => {
+    // Reanimated shared values are intentionally animated from this effect.
+    // eslint-disable-next-line react-hooks/immutability
+    opacity.value = withRepeat(withTiming(0.9, { duration: 850 }), -1, true);
+    return () => cancelAnimation(opacity);
+  }, [opacity]);
+
+  return <Animated.View style={[styles.skeletonBlock, style, animatedStyle]} />;
+}
+
+function SkeletonListRows({ rows }: { rows: number }) {
+  const { styles } = useAdminTheme();
+  return (
+    <View style={styles.skeletonList}>
+      {Array.from({ length: rows }, (_, index) => (
+        <View key={index} style={styles.skeletonRow}>
+          <SkeletonBlock style={styles.skeletonRowIcon} />
+          <View style={styles.skeletonRowCopy}>
+            <SkeletonBlock style={styles.skeletonRowTitle} />
+            <SkeletonBlock style={styles.skeletonRowDetail} />
+          </View>
+          <SkeletonBlock style={styles.skeletonRowAside} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function SkeletonLoading({
+  cardWidth,
+  section,
+}: {
+  cardWidth: number;
+  section: AdminSection;
+}) {
+  const { styles } = useAdminTheme();
+
+  if (section === 'overview') {
+    return (
+      <View style={styles.sectionContent}>
+        <View style={styles.sectionHeading}>
+          <View style={styles.headingCopy}>
+            <SkeletonBlock style={styles.skeletonHeading} />
+            <SkeletonBlock style={styles.skeletonSubheading} />
+          </View>
+        </View>
+        <View style={styles.metricsGrid}>
+          {[0, 1, 2, 3].map((item) => (
+            <View key={item} style={[styles.metricCard, { width: cardWidth }]}>
+              <SkeletonBlock style={styles.skeletonMetricIcon} />
+              <SkeletonBlock style={styles.skeletonLabel} />
+              <SkeletonBlock style={styles.skeletonMetricValue} />
+              <SkeletonBlock style={styles.skeletonDetail} />
+            </View>
+          ))}
+        </View>
+        <View style={styles.skeletonPanel}>
+          <SkeletonBlock style={styles.skeletonHeading} />
+          <SkeletonBlock style={styles.skeletonSubheading} />
+        </View>
+        <SkeletonListRows rows={3} />
+        <SkeletonListRows rows={3} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.sectionContent}>
+      <View style={styles.sectionHeading}>
+        <View style={styles.headingCopy}>
+          <SkeletonBlock style={styles.skeletonHeading} />
+          <SkeletonBlock style={styles.skeletonSubheading} />
+        </View>
+      </View>
+      {section === 'products' && (
+        <>
+          <View style={styles.skeletonActions}>
+            <SkeletonBlock style={styles.skeletonAction} />
+            <SkeletonBlock style={styles.skeletonAction} />
+          </View>
+          <SkeletonBlock style={styles.skeletonSearch} />
+        </>
+      )}
+      <View style={styles.skeletonChips}>
+        {[0, 1, 2, 3].map((item) => (
+          <SkeletonBlock key={item} style={styles.skeletonChip} />
+        ))}
+      </View>
+      <SkeletonListRows rows={section === 'orders' ? 3 : 5} />
     </View>
   );
 }
@@ -517,6 +821,8 @@ function MetricCard({
   detail,
   icon,
   tone = 'orange',
+  entranceIndex,
+  onPress,
   wide,
 }: {
   label: string;
@@ -524,20 +830,28 @@ function MetricCard({
   detail: string;
   icon: { ios: SFSymbol; android: AndroidSymbol };
   tone?: 'orange' | 'green' | 'blue' | 'red';
+  entranceIndex: number;
+  onPress: () => void;
   wide: number;
 }) {
   const { palette, styles } = useAdminTheme();
   return (
-    <View style={[styles.metricCard, { width: wide }]}>
-      <View style={[styles.metricIcon, styles[`metricIcon_${tone}`]]}>
-        <Icon ios={icon.ios} android={icon.android} color={palette[tone]} size={17} />
-      </View>
-      <Text style={styles.metricLabel}>{label}</Text>
-      <Text adjustsFontSizeToFit minimumFontScale={0.76} numberOfLines={1} style={styles.metricValue}>
-        {value}
-      </Text>
-      <Text numberOfLines={1} style={styles.metricDetail}>{detail}</Text>
-    </View>
+    <Animated.View entering={FadeInDown.delay(entranceIndex * 55).duration(360)}>
+      <SpringPressable
+        accessibilityLabel={`${label}: ${value}`}
+        accessibilityRole="button"
+        onPress={onPress}
+        style={[styles.metricCard, { width: wide }]}>
+        <View style={[styles.metricIcon, styles[`metricIcon_${tone}`]]}>
+          <Icon ios={icon.ios} android={icon.android} color={palette[tone]} size={17} />
+        </View>
+        <Text style={styles.metricLabel}>{label}</Text>
+        <Text adjustsFontSizeToFit minimumFontScale={0.76} numberOfLines={1} style={styles.metricValue}>
+          {value}
+        </Text>
+        <Text numberOfLines={1} style={styles.metricDetail}>{detail}</Text>
+      </SpringPressable>
+    </Animated.View>
   );
 }
 
@@ -670,6 +984,7 @@ function AdminDashboardContent({
   const [categoryImageFile, setCategoryImageFile] = useState<SelectedAdminImage | null>(null);
   const [isCreatingCategory, setIsCreatingCategory] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [animationRevision, setAnimationRevision] = useState(0);
   const [isProductModalVisible, setIsProductModalVisible] = useState(false);
   const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null);
   const [isCategoryPickerOpen, setIsCategoryPickerOpen] = useState(false);
@@ -692,6 +1007,7 @@ function AdminDashboardContent({
     try {
       setDashboard(await fetchAdminDashboard());
       setLastUpdated(new Date());
+      setAnimationRevision((revision) => revision + 1);
     } catch (loadError) {
       setError(messageFrom(loadError));
     }
@@ -702,6 +1018,7 @@ function AdminDashboardContent({
     try {
       const response = await fetchAdminOrders(filter);
       setOrders(response.data);
+      setAnimationRevision((revision) => revision + 1);
     } catch (loadError) {
       setError(messageFrom(loadError));
     } finally {
@@ -714,6 +1031,7 @@ function AdminDashboardContent({
     try {
       const response = await fetchAdminProducts(search, categoryId);
       setProducts(response.data);
+      setAnimationRevision((revision) => revision + 1);
     } catch (loadError) {
       setError(messageFrom(loadError));
     } finally {
@@ -843,8 +1161,11 @@ function AdminDashboardContent({
     productSearch,
   ]);
 
+  const dismissToast = useCallback(() => setSuccessMessage(null), []);
+
   function openOrder(order: AdminOrder) {
     setError(null);
+    setSuccessMessage(null);
     setActiveOrder(order);
     setOrderStatusDraft(order.order_status);
     setRiderDraft(order.rider?.id ?? null);
@@ -858,11 +1179,14 @@ function AdminDashboardContent({
     setIsSaving(true);
     setError(null);
     try {
+      const riderWasChanged = activeOrder.rider?.id !== riderDraft;
       await updateAdminOrder(activeOrder.id, {
         order_status: orderStatusDraft,
         rider_id: riderDraft,
       });
       setActiveOrder(null);
+      setSuccessMessage(riderWasChanged ? 'Rider assignment updated.' : 'Order status updated.');
+      triggerSuccessHaptic();
       await Promise.all([loadOrders(orderFilter), loadDashboard()]);
     } catch (saveError) {
       setError(messageFrom(saveError));
@@ -873,6 +1197,7 @@ function AdminDashboardContent({
 
   function openStockAdjustment(product: AdminProduct) {
     setError(null);
+    setSuccessMessage(null);
     setStockProduct(product);
     setStockDirection(1);
     setStockQuantity('1');
@@ -929,6 +1254,8 @@ function AdminDashboardContent({
         stockReason.trim(),
       );
       setStockProduct(null);
+      setSuccessMessage('Stock updated.');
+      triggerSuccessHaptic();
       await Promise.all([
         loadProducts(productSearch, productCategoryId),
         loadDashboard(),
@@ -969,6 +1296,7 @@ function AdminDashboardContent({
       setCategoryImageFile(null);
       setIsCategoryModalVisible(false);
       setSuccessMessage(`${createdCategory.name} category added.`);
+      triggerSuccessHaptic();
     } catch (createError) {
       setError(messageFrom(createError));
     } finally {
@@ -1060,6 +1388,7 @@ function AdminDashboardContent({
       setIsCategoryPickerOpen(false);
       setProductCategoryId(savedProduct.category_id);
       setSuccessMessage(editingProduct ? 'Product updated.' : 'Product added.');
+      triggerSuccessHaptic();
       await Promise.all([
         loadProducts(productSearch, savedProduct.category_id),
         loadDashboard(),
@@ -1091,36 +1420,39 @@ function AdminDashboardContent({
             </View>
           </View>
           <View style={styles.headerActions}>
-            <Pressable
+            <SpringPressable
               accessibilityRole="button"
               accessibilityLabel={`Switch to ${mode === 'light' ? 'dark' : 'light'} theme`}
-              onPress={toggleTheme}
-              style={({ pressed }) => [styles.headerIconButton, pressed && styles.pressed]}>
+              onPress={() => {
+                triggerLightHaptic();
+                toggleTheme();
+              }}
+              style={styles.headerIconButton}>
               <Icon
                 ios={mode === 'light' ? 'moon.fill' : 'sun.max.fill'}
                 android={mode === 'light' ? 'dark_mode' : 'light_mode'}
                 color={palette.ink}
                 size={18}
               />
-            </Pressable>
-            <Pressable
+            </SpringPressable>
+            <SpringPressable
               accessibilityRole="button"
               accessibilityLabel="Refresh dashboard"
               disabled={isRefreshing}
               onPress={() => void refreshAll()}
-              style={({ pressed }) => [styles.headerIconButton, pressed && styles.pressed]}>
+              style={styles.headerIconButton}>
               {isRefreshing ? (
                 <ActivityIndicator color={palette.orange} size="small" />
               ) : (
                 <Icon ios="arrow.clockwise" android="refresh" color={palette.ink} size={18} />
               )}
-            </Pressable>
-            <Pressable
+            </SpringPressable>
+            <SpringPressable
               accessibilityRole="button"
               accessibilityLabel="Sign out"
               disabled={isSigningOut}
               onPress={onSignOut}
-              style={({ pressed }) => [styles.headerIconButton, pressed && styles.pressed]}>
+              style={styles.headerIconButton}>
               {isSigningOut ? (
                 <ActivityIndicator color={palette.orange} size="small" />
               ) : (
@@ -1131,7 +1463,7 @@ function AdminDashboardContent({
                   size={18}
                 />
               )}
-            </Pressable>
+            </SpringPressable>
           </View>
         </View>
         <View style={styles.headerMetaRow}>
@@ -1174,9 +1506,7 @@ function AdminDashboardContent({
           </View>
         )}
         {successMessage && (
-          <View accessibilityRole="alert" style={styles.successBanner}>
-            <Text style={styles.successText}>{successMessage}</Text>
-          </View>
+          <ToastBanner key={successMessage} message={successMessage} onDismiss={dismissToast} />
         )}
 
         <ScrollView
@@ -1193,12 +1523,10 @@ function AdminDashboardContent({
           }
           showsVerticalScrollIndicator={false}>
           {isInitialLoading ? (
-            <View style={styles.loadingState}>
-              <ActivityIndicator color={palette.orange} size="large" />
-              <Text style={styles.loadingText}>Loading your store…</Text>
-            </View>
+            <SkeletonLoading cardWidth={cardWidth} section={section} />
           ) : section === 'overview' ? (
             <OverviewSection
+              animationRevision={animationRevision}
               cardWidth={cardWidth}
               dashboard={dashboard}
               isLoading={!dashboard}
@@ -1211,6 +1539,7 @@ function AdminDashboardContent({
             />
           ) : section === 'orders' ? (
             <OrdersSection
+              animationRevision={animationRevision}
               filter={orderFilter}
               loading={ordersLoading}
               onFilterChange={setOrderFilter}
@@ -1219,6 +1548,7 @@ function AdminDashboardContent({
             />
           ) : (
             <ProductsSection
+              animationRevision={animationRevision}
               categories={categories}
               onAddCategory={() => {
                 setError(null);
@@ -1247,19 +1577,11 @@ function AdminDashboardContent({
         </ScrollView>
       </View>
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setActiveOrder(null)}
-        transparent
+      <AnimatedSheetModal
+        onClose={() => setActiveOrder(null)}
+        styles={styles}
         visible={activeOrder !== null}>
-        <View style={styles.modalRoot}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close order editor"
-            onPress={() => setActiveOrder(null)}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.sheet}>
+        <View style={styles.sheet}>
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <View>
@@ -1312,29 +1634,17 @@ function AdminDashboardContent({
               loading={isSaving}
               onPress={() => void saveOrderChanges()}
             />
-          </View>
         </View>
-      </Modal>
+      </AnimatedSheetModal>
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => {
+      <AnimatedSheetModal
+        onClose={() => {
           setIsProductModalVisible(false);
           setIsCategoryPickerOpen(false);
         }}
-        transparent
+        styles={styles}
         visible={isProductModalVisible}>
-        <View style={styles.modalRoot}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close product form"
-            onPress={() => {
-              setIsProductModalVisible(false);
-              setIsCategoryPickerOpen(false);
-            }}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.sheet}>
+        <View style={styles.sheet}>
             <ScrollView
               contentContainerStyle={styles.productFormContent}
               keyboardShouldPersistTaps="handled"
@@ -1536,23 +1846,14 @@ function AdminDashboardContent({
                 onPress={() => void saveProduct()}
               />
             </ScrollView>
-          </View>
         </View>
-      </Modal>
+      </AnimatedSheetModal>
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setStockProduct(null)}
-        transparent
+      <AnimatedSheetModal
+        onClose={() => setStockProduct(null)}
+        styles={styles}
         visible={stockProduct !== null}>
-        <View style={styles.modalRoot}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close stock adjustment"
-            onPress={() => setStockProduct(null)}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.sheet}>
+        <View style={styles.sheet}>
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <View>
@@ -1569,15 +1870,18 @@ function AdminDashboardContent({
             </View>
             <Text style={styles.formLabel}>Adjustment</Text>
             <View style={styles.adjustmentRow}>
-              <Pressable
+              <SpringPressable
                 accessibilityRole="button"
                 accessibilityLabel="Decrease stock"
-                onPress={() => setStockDirection(-1)}
+                onPress={() => {
+                  triggerLightHaptic();
+                  setStockDirection(-1);
+                }}
                 style={[styles.adjustmentSign, stockDirection === -1 && styles.adjustmentSignActive]}>
                 <Text style={[styles.adjustmentSignText, stockDirection === -1 && styles.adjustmentSignTextActive]}>
                   −
                 </Text>
-              </Pressable>
+              </SpringPressable>
               <TextInput
                 accessibilityLabel="Adjustment quantity"
                 keyboardType="number-pad"
@@ -1586,15 +1890,18 @@ function AdminDashboardContent({
                 style={styles.quantityInput}
                 value={stockQuantity}
               />
-              <Pressable
+              <SpringPressable
                 accessibilityRole="button"
                 accessibilityLabel="Increase stock"
-                onPress={() => setStockDirection(1)}
+                onPress={() => {
+                  triggerLightHaptic();
+                  setStockDirection(1);
+                }}
                 style={[styles.adjustmentSign, stockDirection === 1 && styles.adjustmentSignActive]}>
                 <Text style={[styles.adjustmentSignText, stockDirection === 1 && styles.adjustmentSignTextActive]}>
                   +
                 </Text>
-              </Pressable>
+              </SpringPressable>
             </View>
             <Text style={styles.formLabel}>Reason</Text>
             <TextInput
@@ -1611,23 +1918,14 @@ function AdminDashboardContent({
               loading={isSaving}
               onPress={() => void saveStockAdjustment()}
             />
-          </View>
         </View>
-      </Modal>
+      </AnimatedSheetModal>
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setIsCategoryModalVisible(false)}
-        transparent
+      <AnimatedSheetModal
+        onClose={() => setIsCategoryModalVisible(false)}
+        styles={styles}
         visible={isCategoryModalVisible}>
-        <View style={styles.modalRoot}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close category form"
-            onPress={() => setIsCategoryModalVisible(false)}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.sheet}>
+        <View style={styles.sheet}>
             <ScrollView
               contentContainerStyle={styles.categoryFormContent}
               keyboardShouldPersistTaps="handled"
@@ -1679,9 +1977,8 @@ function AdminDashboardContent({
                 onPress={() => void saveCategory()}
               />
             </ScrollView>
-          </View>
         </View>
-      </Modal>
+      </AnimatedSheetModal>
     </View>
   );
 }
@@ -1692,6 +1989,7 @@ function OverviewSection({
   isLoading,
   onOpenOrders,
   onOpenProducts,
+  animationRevision,
   orders,
 }: {
   cardWidth: number;
@@ -1699,6 +1997,7 @@ function OverviewSection({
   isLoading: boolean;
   onOpenOrders: () => void;
   onOpenProducts: () => void;
+  animationRevision: number;
   orders: AdminOrder[];
 }) {
   const { palette, styles } = useAdminTheme();
@@ -1714,22 +2013,27 @@ function OverviewSection({
       </View>
       <View style={styles.metricsGrid}>
         <MetricCard
+          entranceIndex={0}
           detail="Delivered orders, less discounts"
           icon={{ ios: 'banknote.fill', android: 'payments' }}
           label="Net revenue"
+          onPress={onOpenOrders}
           tone="orange"
           value={isLoading ? '—' : formatCurrency(metrics?.net_revenue ?? 0)}
           wide={cardWidth}
         />
         <MetricCard
+          entranceIndex={1}
           detail="All-time order count"
           icon={{ ios: 'shippingbox.fill', android: 'inventory_2' }}
           label="Total orders"
+          onPress={onOpenOrders}
           tone="blue"
           value={isLoading ? '—' : String(metrics?.total_orders ?? 0)}
           wide={cardWidth}
         />
         <MetricCard
+          entranceIndex={2}
           detail={
             metrics?.net_profit === null && (metrics.cost_tracking_missing ?? 0) > 0
               ? 'Add product cost prices'
@@ -1737,6 +2041,7 @@ function OverviewSection({
           }
           icon={{ ios: 'chart.line.uptrend.xyaxis', android: 'trending_up' }}
           label="Net profit"
+          onPress={onOpenOrders}
           tone="green"
           value={
             isLoading
@@ -1748,9 +2053,11 @@ function OverviewSection({
           wide={cardWidth}
         />
         <MetricCard
+          entranceIndex={3}
           detail="At or below stock threshold"
           icon={{ ios: 'exclamationmark.triangle.fill', android: 'warning' }}
           label="Low-stock alerts"
+          onPress={onOpenProducts}
           tone="red"
           value={isLoading ? '—' : String(metrics?.low_stock_alerts ?? 0)}
           wide={cardWidth}
@@ -1769,10 +2076,10 @@ function OverviewSection({
               : 'You’re all caught up'}
           </Text>
         </View>
-        <Pressable accessibilityRole="button" onPress={onOpenOrders} style={styles.pendingAction}>
+        <SpringPressable accessibilityRole="button" onPress={onOpenOrders} style={styles.pendingAction}>
           <Text style={styles.pendingActionText}>Review</Text>
           <Icon ios="chevron.right" android="chevron_right" color={palette.orange} size={14} />
-        </Pressable>
+        </SpringPressable>
       </View>
 
       <View style={styles.sectionHeading}>
@@ -1787,7 +2094,9 @@ function OverviewSection({
       {dashboard?.low_stock_products.length ? (
         <View style={styles.card}>
           {dashboard.low_stock_products.map((product, index) => (
-            <View key={product.id}>
+            <Animated.View
+              key={`${product.id}-${animationRevision}`}
+              entering={FadeInDown.delay(index * 45).duration(340)}>
               {index > 0 && <View style={styles.divider} />}
               <View style={styles.lowStockRow}>
                 <View style={styles.lowStockIcon}>
@@ -1803,7 +2112,7 @@ function OverviewSection({
                   <Text style={styles.stockCountWarningText}>{product.stock_qty} left</Text>
                 </View>
               </View>
-            </View>
+            </Animated.View>
           ))}
         </View>
       ) : (
@@ -1826,7 +2135,9 @@ function OverviewSection({
       {orders.length ? (
         <View style={styles.card}>
           {orders.map((order, index) => (
-            <View key={order.id}>
+            <Animated.View
+              key={`${order.id}-${animationRevision}`}
+              entering={FadeInDown.delay(index * 45).duration(340)}>
               {index > 0 && <View style={styles.divider} />}
               <View style={styles.recentOrderRow}>
                 <View style={styles.recentOrderCopy}>
@@ -1840,7 +2151,7 @@ function OverviewSection({
                   <OrderStatusBadge status={order.order_status} />
                 </View>
               </View>
-            </View>
+            </Animated.View>
           ))}
         </View>
       ) : (
@@ -1855,12 +2166,14 @@ function OverviewSection({
 }
 
 function OrdersSection({
+  animationRevision,
   filter,
   loading,
   onFilterChange,
   onManage,
   orders,
 }: {
+  animationRevision: number;
   filter: AdminOrderFilter;
   loading: boolean;
   onFilterChange: (filter: AdminOrderFilter) => void;
@@ -1882,22 +2195,28 @@ function OrdersSection({
         horizontal
         showsHorizontalScrollIndicator={false}>
         {orderFilters.map((item) => (
-          <Pressable
+          <SpringPressable
             accessibilityRole="button"
             accessibilityState={{ selected: filter === item.value }}
             key={item.value}
-            onPress={() => onFilterChange(item.value)}
+            onPress={() => {
+              triggerLightHaptic();
+              onFilterChange(item.value);
+            }}
             style={[styles.filterChip, filter === item.value && styles.filterChipSelected]}>
             <Text style={[styles.filterChipText, filter === item.value && styles.filterChipTextSelected]}>
               {item.label}
             </Text>
-          </Pressable>
+          </SpringPressable>
         ))}
       </ScrollView>
       {orders.length ? (
         <View style={styles.orderList}>
-          {orders.map((order) => (
-            <View key={order.id} style={styles.card}>
+          {orders.map((order, index) => (
+            <Animated.View
+              entering={FadeInDown.delay(index * 45).duration(340)}
+              key={`${order.id}-${animationRevision}`}
+              style={styles.card}>
               <View style={styles.orderCardTop}>
                 <View style={styles.orderCardCopy}>
                   <Text style={styles.orderNumber}>{order.order_number}</Text>
@@ -1918,18 +2237,18 @@ function OrdersSection({
                 </Text>
                 <Text style={styles.orderTotal}>{formatCurrency(order.total_amount)}</Text>
               </View>
-              <Pressable
+              <SpringPressable
                 accessibilityRole="button"
                 onPress={() => onManage(order)}
-                style={({ pressed }) => [styles.manageButton, pressed && styles.pressed]}>
+                style={styles.manageButton}>
                 <Icon ios="slider.horizontal.3" android="tune" color={palette.orange} size={16} />
                 <Text style={styles.manageButtonText}>Update status or rider</Text>
-              </Pressable>
-            </View>
+              </SpringPressable>
+            </Animated.View>
           ))}
         </View>
       ) : loading ? (
-        <LoadingPanel label="Loading orders…" />
+        <SkeletonListRows rows={3} />
       ) : (
         <EmptyState
           description="Try another status filter or refresh to check for new orders."
@@ -1942,6 +2261,7 @@ function OrdersSection({
 }
 
 function ProductsSection({
+  animationRevision,
   categories,
   loading,
   onAddCategory,
@@ -1954,6 +2274,7 @@ function ProductsSection({
   selectedCategoryId,
   search,
 }: {
+  animationRevision: number;
   categories: AdminCategory[];
   loading: boolean;
   onAddCategory: () => void;
@@ -1981,20 +2302,20 @@ function ProductsSection({
         {loading && <ActivityIndicator color={palette.orange} size="small" />}
       </View>
       <View style={styles.productActionRow}>
-        <Pressable
+        <SpringPressable
           accessibilityRole="button"
           onPress={onAddCategory}
-          style={({ pressed }) => [styles.addCategoryButton, pressed && styles.pressed]}>
+          style={styles.addCategoryButton}>
           <Icon ios="plus" android="add" color={palette.orange} size={15} />
           <Text style={styles.addCategoryButtonText}>Add Category</Text>
-        </Pressable>
-        <Pressable
+        </SpringPressable>
+        <SpringPressable
           accessibilityRole="button"
           onPress={onAddProduct}
-          style={({ pressed }) => [styles.addProductButton, pressed && styles.pressed]}>
+          style={styles.addProductButton}>
           <Icon ios="plus" android="add" color={palette.white} size={15} />
           <Text style={styles.addProductButtonText}>Add Product</Text>
-        </Pressable>
+        </SpringPressable>
       </View>
       <View style={styles.searchBox}>
         <Icon ios="magnifyingglass" android="search" color={palette.muted} size={18} />
@@ -2018,10 +2339,13 @@ function ProductsSection({
         contentContainerStyle={styles.filterList}
         horizontal
         showsHorizontalScrollIndicator={false}>
-        <Pressable
+        <SpringPressable
           accessibilityRole="button"
           accessibilityState={{ selected: selectedCategoryId === null }}
-          onPress={() => onCategoryChange(null)}
+          onPress={() => {
+            triggerLightHaptic();
+            onCategoryChange(null);
+          }}
           style={[
             styles.filterChip,
             selectedCategoryId === null && styles.filterChipSelected,
@@ -2033,20 +2357,23 @@ function ProductsSection({
             ]}>
             All categories
           </Text>
-        </Pressable>
+        </SpringPressable>
         {categories.map((category) => {
           const selected = category.id === selectedCategoryId;
           return (
-            <Pressable
+            <SpringPressable
               accessibilityRole="button"
               accessibilityState={{ selected }}
               key={category.id}
-              onPress={() => onCategoryChange(category.id)}
+              onPress={() => {
+                triggerLightHaptic();
+                onCategoryChange(category.id);
+              }}
               style={[styles.filterChip, selected && styles.filterChipSelected]}>
               <Text style={[styles.filterChipText, selected && styles.filterChipTextSelected]}>
                 {category.name}
               </Text>
-            </Pressable>
+            </SpringPressable>
           );
         })}
       </ScrollView>
@@ -2065,7 +2392,9 @@ function ProductsSection({
             const isLow = product.stock_qty <= product.low_stock_threshold;
 
             return (
-              <View key={product.id}>
+              <Animated.View
+                entering={FadeInDown.delay(index * 40).duration(340)}
+                key={`${product.id}-${animationRevision}`}>
                 {index > 0 && <View style={styles.divider} />}
                 <View style={styles.productRow}>
                   <View style={styles.productSymbol}>
@@ -2089,28 +2418,28 @@ function ProductsSection({
                     </View>
                   </View>
                   <View style={styles.productActionButtons}>
-                    <Pressable
+                    <SpringPressable
                       accessibilityRole="button"
                       accessibilityLabel={`Edit ${product.name}`}
                       onPress={() => onEdit(product)}
-                      style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}>
+                      style={styles.editButton}>
                       <Text style={styles.editButtonText}>Edit</Text>
-                    </Pressable>
-                    <Pressable
+                    </SpringPressable>
+                    <SpringPressable
                       accessibilityRole="button"
                       accessibilityLabel={`Adjust stock for ${product.name}`}
                       onPress={() => onAdjust(product)}
-                      style={({ pressed }) => [styles.adjustButton, pressed && styles.pressed]}>
+                      style={styles.adjustButton}>
                       <Text style={styles.adjustButtonText}>Adjust</Text>
-                    </Pressable>
+                    </SpringPressable>
                   </View>
                 </View>
-              </View>
+              </Animated.View>
             );
           })}
         </View>
       ) : loading ? (
-        <LoadingPanel label="Loading inventory…" />
+        <SkeletonListRows rows={5} />
       ) : (
         <EmptyState
           description={search ? 'Try another product name.' : 'Products will appear here once they are added to the catalog.'}
@@ -2133,13 +2462,16 @@ function ChoicePill({
 }) {
   const { styles } = useAdminTheme();
   return (
-    <Pressable
+    <SpringPressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      onPress={onPress}
+      onPress={() => {
+        triggerLightHaptic();
+        onPress();
+      }}
       style={[styles.choicePill, selected && styles.choicePillSelected]}>
       <Text style={[styles.choicePillText, selected && styles.choicePillTextSelected]}>{label}</Text>
-    </Pressable>
+    </SpringPressable>
   );
 }
 
@@ -2156,18 +2488,17 @@ function ActionButton({
 }) {
   const { palette, styles } = useAdminTheme();
   return (
-    <Pressable
+    <SpringPressable
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.primaryButton,
-        pressed && styles.pressed,
         disabled && styles.buttonDisabled,
       ]}>
       {loading && <ActivityIndicator color={palette.white} size="small" />}
       <Text style={styles.primaryButtonText}>{label}</Text>
-    </Pressable>
+    </SpringPressable>
   );
 }
 
@@ -2188,16 +2519,6 @@ function EmptyState({
       </View>
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptyDescription}>{description}</Text>
-    </View>
-  );
-}
-
-function LoadingPanel({ label }: { label: string }) {
-  const { palette, styles } = useAdminTheme();
-  return (
-    <View style={styles.loadingPanel}>
-      <ActivityIndicator color={palette.orange} />
-      <Text style={styles.loadingText}>{label}</Text>
     </View>
   );
 }
@@ -2246,8 +2567,8 @@ function createStyles(palette: AdminPalette) {
     gap: 8,
   },
   headerIconButton: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     borderRadius: 13,
     backgroundColor: palette.surface,
     borderWidth: 1,
@@ -2326,8 +2647,10 @@ function createStyles(palette: AdminPalette) {
     width: '100%',
     flex: 1,
     paddingHorizontal: 18,
+    position: 'relative',
   },
   sectionTabs: {
+    position: 'relative',
     flexDirection: 'row',
     gap: 4,
     padding: 4,
@@ -2337,12 +2660,17 @@ function createStyles(palette: AdminPalette) {
   },
   sectionTab: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sectionTabSelected: {
+  sectionIndicator: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 0,
+    borderRadius: 11,
     backgroundColor: palette.surface,
     shadowColor: palette.shadow,
     shadowOffset: { width: 0, height: 2 },
@@ -2382,18 +2710,47 @@ function createStyles(palette: AdminPalette) {
     fontSize: 12,
     fontWeight: '800',
   },
-  successBanner: {
-    padding: 12,
-    marginBottom: 10,
+  toast: {
+    position: 'absolute',
+    top: 52,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderWidth: 1,
-    borderColor: palette.successBg,
-    borderRadius: 13,
+    borderColor: palette.border,
+    borderRadius: 15,
+    backgroundColor: palette.surface,
+    shadowColor: palette.shadow,
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.14,
+    shadowRadius: 14,
+    elevation: 6,
+  },
+  toastIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: palette.successBg,
   },
-  successText: {
-    color: palette.successText,
+  toastText: {
+    flex: 1,
+    color: palette.ink,
     fontSize: 12,
-    lineHeight: 17,
+    fontWeight: '700',
+  },
+  toastDismiss: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scrollContent: {
     alignSelf: 'center',
@@ -2420,7 +2777,7 @@ function createStyles(palette: AdminPalette) {
     gap: 8,
   },
   addCategoryButton: {
-    minHeight: 36,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2437,7 +2794,7 @@ function createStyles(palette: AdminPalette) {
     fontWeight: '800',
   },
   addProductButton: {
-    minHeight: 36,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2484,6 +2841,109 @@ function createStyles(palette: AdminPalette) {
     borderColor: palette.border,
     backgroundColor: palette.surface,
     justifyContent: 'space-between',
+  },
+  skeletonBlock: {
+    backgroundColor: palette.surfaceAlt,
+    borderRadius: 8,
+  },
+  skeletonHeading: {
+    width: 148,
+    height: 21,
+    borderRadius: 7,
+  },
+  skeletonSubheading: {
+    width: 205,
+    height: 12,
+    borderRadius: 6,
+  },
+  skeletonMetricIcon: {
+    width: 33,
+    height: 33,
+    borderRadius: 11,
+  },
+  skeletonLabel: {
+    width: 88,
+    height: 11,
+    marginTop: 11,
+  },
+  skeletonMetricValue: {
+    width: '76%',
+    height: 22,
+    marginTop: 3,
+  },
+  skeletonDetail: {
+    width: '94%',
+    height: 9,
+    marginTop: 4,
+  },
+  skeletonPanel: {
+    minHeight: 76,
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 16,
+    backgroundColor: palette.surface,
+  },
+  skeletonList: {
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 17,
+    backgroundColor: palette.surface,
+  },
+  skeletonRow: {
+    minHeight: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 11,
+  },
+  skeletonRowIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+  },
+  skeletonRowCopy: {
+    flex: 1,
+    gap: 7,
+  },
+  skeletonRowTitle: {
+    width: '70%',
+    height: 12,
+  },
+  skeletonRowDetail: {
+    width: '88%',
+    height: 9,
+  },
+  skeletonRowAside: {
+    width: 54,
+    height: 23,
+    borderRadius: 99,
+  },
+  skeletonActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  skeletonAction: {
+    width: 106,
+    height: 44,
+    borderRadius: 10,
+  },
+  skeletonSearch: {
+    height: 46,
+    borderRadius: 13,
+  },
+  skeletonChips: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  skeletonChip: {
+    width: 82,
+    height: 36,
+    borderRadius: 99,
   },
   metricIcon: {
     width: 33,
@@ -2550,6 +3010,7 @@ function createStyles(palette: AdminPalette) {
     marginTop: 3,
   },
   pendingAction: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -2703,29 +3164,16 @@ function createStyles(palette: AdminPalette) {
     color: palette.mutedSecondary,
     fontSize: 10,
   },
-  loadingState: {
-    minHeight: 240,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  loadingPanel: {
-    minHeight: 140,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  loadingText: {
-    color: palette.muted,
-    fontSize: 12,
-  },
   filterList: {
     gap: 8,
     paddingRight: 8,
   },
   filterChip: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 13,
-    paddingVertical: 9,
+    paddingVertical: 8,
     borderWidth: 1,
     borderColor: palette.border,
     borderRadius: 99,
@@ -2787,7 +3235,7 @@ function createStyles(palette: AdminPalette) {
     fontVariant: ['tabular-nums'],
   },
   manageButton: {
-    minHeight: 38,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2883,6 +3331,7 @@ function createStyles(palette: AdminPalette) {
     color: palette.muted,
     fontSize: 10,
     marginTop: 4,
+    fontVariant: ['tabular-nums'],
   },
   productStockRow: {
     flexDirection: 'row',
@@ -2905,8 +3354,11 @@ function createStyles(palette: AdminPalette) {
     marginLeft: 4,
   },
   adjustButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: 9,
     backgroundColor: palette.softOrange,
   },
@@ -2917,8 +3369,11 @@ function createStyles(palette: AdminPalette) {
     textAlign: 'center',
   },
   editButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderWidth: 1,
     borderColor: palette.border,
     borderRadius: 9,
@@ -2933,7 +3388,13 @@ function createStyles(palette: AdminPalette) {
   modalRoot: {
     flex: 1,
     justifyContent: 'flex-end',
+  },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(25, 22, 18, 0.42)',
+  },
+  modalAnimatedSheet: {
+    width: '100%',
   },
   sheet: {
     maxHeight: '90%',
@@ -2983,7 +3444,7 @@ function createStyles(palette: AdminPalette) {
     maxHeight: 170,
   },
   categoryOption: {
-    minHeight: 42,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -3077,8 +3538,10 @@ function createStyles(palette: AdminPalette) {
     paddingRight: 12,
   },
   choicePill: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 7,
     borderWidth: 1,
     borderColor: palette.border,
     borderRadius: 99,
