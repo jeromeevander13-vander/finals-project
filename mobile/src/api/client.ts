@@ -64,7 +64,7 @@ export async function register(
   passwordConfirmation: string,
 ): Promise<void> {
   try {
-    await apiClient.post('/v1/register', {
+    await apiClient.post('/mobile/register', {
       name,
       email,
       password,

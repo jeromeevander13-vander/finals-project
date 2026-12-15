@@ -8,7 +8,7 @@ export const apiClient = create({
     Accept: 'application/json',
     'Content-Type': 'application/json',
   },
-  timeout: 15000,
+  timeout: 60000,
 });
 
 let unauthorizedHandler: (() => void) | null = null;
@@ -50,14 +50,11 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
     const validationMessage = data?.errors
       ? Object.values(data.errors).flat()[0]
       : undefined;
+    const target = `${error.config?.baseURL ?? ''}${error.config?.url ?? ''}`;
     return (
       validationMessage ||
       data?.message ||
-      (error.code === 'ECONNABORTED'
-        ? 'The server took too long to respond. Please try again.'
-        : error.message === 'Network Error'
-          ? 'Unable to reach the server. Check your internet connection or API URL.'
-          : fallback)
+      `${error.code ?? 'ERR'}: ${error.message} -> ${target || 'NO_URL'}`
     );
   }
 
