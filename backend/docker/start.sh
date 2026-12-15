@@ -14,6 +14,10 @@ if [ -z "${DB_URL:-}" ] && [ -n "${DATABASE_URL:-}" ]; then
   export DB_URL="${DATABASE_URL}"
 fi
 
+if [[ -z "${APP_KEY:-}" || "${APP_KEY}" != base64:* ]]; then
+  export APP_KEY="base64:$(php -r 'echo base64_encode(hash("sha256", getenv("APP_KEY") ?: random_bytes(32), true));')"
+fi
+
 mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs storage/app/public bootstrap/cache
 chown -R www-data:www-data storage bootstrap/cache
 
