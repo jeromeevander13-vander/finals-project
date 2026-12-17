@@ -134,6 +134,14 @@ export async function updateProfile(input: {
   }
 }
 
+export async function cancelOrder(orderId: number | string): Promise<void> {
+  try {
+    await apiClient.patch(`/v1/orders/${orderId}/cancel`);
+  } catch (error) {
+    throwRequestError(error, 'Unable to cancel this order.');
+  }
+}
+
 export async function logout(): Promise<void> {
   try {
     await apiClient.post('/v1/logout');

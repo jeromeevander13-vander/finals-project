@@ -91,5 +91,6 @@ Route::prefix('v1')->group(function () {
         Route::post('/orders', [OrderController::class, 'store']);
         Route::get('/orders', [OrderController::class, 'index']);
         Route::get('/orders/{id}', [OrderController::class, 'show'])->whereNumber('id');
+        Route::patch('/orders/{id}/cancel', [OrderController::class, 'cancel'])->whereNumber('id');
     });
 });

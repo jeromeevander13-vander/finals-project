@@ -37,6 +37,7 @@ export type CatalogOrderLine = {
 
 export type CatalogOrder = {
   id: string;
+  numericId: number;
   customerName: string;
   customerEmail: string;
   shippingAddress: string;
@@ -114,6 +115,7 @@ type CatalogContextValue = {
     payment_method: 'cash_on_delivery' | 'gcash';
     shipping_address: string;
   }) => Promise<CatalogOrder>;
+  cancelOrder: (orderId: string) => Promise<CatalogOrder>;
 };
 
 const CART_STORAGE_KEY = '@grabit/customer-cart';
@@ -155,6 +157,7 @@ function mapStatus(status: string): OrderStatus {
 function mapOrder(order: OrderResponse): CatalogOrder {
   return {
     id: order.order_number,
+    numericId: order.id,
     customerName: '',
     customerEmail: '',
     shippingAddress: order.shipping_address,
@@ -379,6 +382,33 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     [refreshCatalog],
   );
 
+  const cancelOrder = useCallback(
+    async (orderId: string) => {
+      const existingOrder = orders.find(
+        (item) => item.id === orderId || String(item.numericId) === orderId,
+      );
+      const targetId = existingOrder?.numericId ?? Number(orderId);
+      if (!Number.isInteger(targetId) || targetId <= 0) {
+        throw new Error('Unable to identify this order.');
+      }
+
+      try {
+        const response = await apiClient.patch<DataResponse<OrderResponse>>(
+          `/v1/orders/${targetId}/cancel`,
+        );
+        const updatedOrder = mapOrder(response.data.data);
+        setOrders((current) =>
+          current.map((item) => (item.numericId === targetId ? updatedOrder : item)),
+        );
+        await refreshCatalog();
+        return updatedOrder;
+      } catch (error) {
+        throw new Error(errorText(error, 'Unable to cancel this order.'));
+      }
+    },
+    [orders, refreshCatalog],
+  );
+
   const value = useMemo(
     () => ({
       categories,
@@ -394,6 +424,7 @@ export function CatalogProvider({ children }: PropsWithChildren) {
       refreshOrders,
       validateVoucher,
       placeOrder,
+      cancelOrder,
     }),
     [
       categories,
@@ -409,6 +440,7 @@ export function CatalogProvider({ children }: PropsWithChildren) {
       refreshOrders,
       validateVoucher,
       placeOrder,
+      cancelOrder,
     ],
   );
 

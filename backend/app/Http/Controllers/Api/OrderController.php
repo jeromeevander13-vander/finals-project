@@ -157,6 +157,81 @@ class OrderController extends Controller
         return new OrderResource($order);
     }
 
+    public function cancel(Request $request, int $id): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $order = DB::transaction(function () use ($user, $id): Order {
+            /** @var Order $order */
+            $order = Order::query()
+                ->where('user_id', $user->id)
+                ->with(['items', 'voucher'])
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            if ($order->order_status !== Order::STATUS_PENDING) {
+                throw ValidationException::withMessages([
+                    'order' => ['Only pending orders can be cancelled.'],
+                ]);
+            }
+
+            foreach ($order->items as $item) {
+                if (! $item->product_id) {
+                    continue;
+                }
+
+                /** @var Product|null $product */
+                $product = Product::query()->lockForUpdate()->find($item->product_id);
+                if (! $product) {
+                    continue;
+                }
+
+                $quantity = (int) $item->quantity;
+                $quantityBefore = (int) $product->stock_qty;
+                $quantityAfter = $quantityBefore + $quantity;
+
+                $product->stock_qty = $quantityAfter;
+                $product->save();
+
+                $product->inventoryLogs()->create([
+                    'user_id' => $user->id,
+                    'change_type' => defined(InventoryLog::class.'::TYPE_RETURN')
+                        ? InventoryLog::TYPE_RETURN
+                        : (defined(InventoryLog::class.'::TYPE_ADJUSTMENT')
+                            ? InventoryLog::TYPE_ADJUSTMENT
+                            : 'return'),
+                    'quantity_change' => $quantity,
+                    'quantity_before' => $quantityBefore,
+                    'quantity_after' => $quantityAfter,
+                    'reference_type' => 'order',
+                    'reference_id' => $order->id,
+                    'notes' => 'Stock restored for cancelled order '.$order->order_number,
+                ]);
+            }
+
+            if ($order->voucher_id) {
+                Voucher::query()
+                    ->whereKey($order->voucher_id)
+                    ->where('used_count', '>', 0)
+                    ->decrement('used_count');
+            }
+
+            $order->order_status = Order::STATUS_CANCELLED;
+            if ($order->payment_status === 'pending') {
+                $order->payment_status = 'cancelled';
+            }
+            $order->save();
+
+            return $order->load(['items', 'voucher']);
+        });
+
+        return response()->json([
+            'message' => 'Order cancelled successfully.',
+            'data' => new OrderResource($order),
+        ]);
+    }
+
     /**
      * @param  list<array{product_id: int, quantity: int}>  $requestedItems
      * @return array{0: list<array{product: Product, quantity: int, line_total: float}>, 1: float}
